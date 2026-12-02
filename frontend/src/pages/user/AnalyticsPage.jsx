@@ -109,15 +109,15 @@ export default function AnalyticsPage() {
 
   // Line: Trends over telemetry window
   const trendLabels = analytics?.volumeTrends?.map((d) => d.date?.split('-').slice(1).join('/') || d.date) || [];
-  const trendUploads = analytics?.volumeTrends?.map((d) => d.count ?? 0) || [];
-  const trendObjects = analytics?.volumeTrends?.map((d) => d.objects ?? 0) || [];
+  const trendUploads = analytics?.volumeTrends?.map((d) => d.count) || [];
+  const trendObjects = analytics?.volumeTrends?.map((d) => d.objects || d.count) || [];
 
   const trendData = {
-    labels: trendLabels,
+    labels: trendLabels.length ? trendLabels : ['Current Window'],
     datasets: [
       {
         label: 'Upload Sessions',
-        data: trendUploads,
+        data: trendUploads.length ? trendUploads : [analytics?.totalUploads || 0],
         borderColor: '#0284c7',
         backgroundColor: 'rgba(2, 132, 199, 0.12)',
         tension: 0.3,
@@ -125,7 +125,7 @@ export default function AnalyticsPage() {
       },
       {
         label: 'Objects Detected',
-        data: trendObjects,
+        data: trendObjects.length ? trendObjects : [analytics?.totalObjectsDetected || 0],
         borderColor: '#10b981',
         backgroundColor: 'rgba(16, 185, 129, 0.08)',
         tension: 0.3,
@@ -283,7 +283,7 @@ export default function AnalyticsPage() {
             <div className="card">
               <div style={{ fontSize: '0.85rem', color: '#6b7280', fontWeight: 600 }}>Total Upload Sessions</div>
               <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#111827', marginTop: '4px' }}>
-                {(analytics.totalUploads ?? 0).toLocaleString()}
+                {(analytics.totalUploads || analytics.totalClassifications || 0).toLocaleString()}
               </div>
               <div style={{ fontSize: '0.8rem', marginTop: '4px' }}>
                 {comp && comp.pct_change_uploads !== undefined ? (
@@ -299,7 +299,7 @@ export default function AnalyticsPage() {
             <div className="card">
               <div style={{ fontSize: '0.85rem', color: '#6b7280', fontWeight: 600 }}>Total Objects Detected</div>
               <div style={{ fontSize: '1.75rem', fontWeight: 700, color: '#059669', marginTop: '4px' }}>
-                {(analytics.totalObjectsDetected ?? 0).toLocaleString()}
+                {(analytics.totalObjectsDetected || analytics.totalClassifications || 0).toLocaleString()}
               </div>
               <div style={{ fontSize: '0.8rem', marginTop: '4px' }}>
                 {comp && comp.pct_change_objects !== undefined ? (
@@ -336,15 +336,9 @@ export default function AnalyticsPage() {
                 <h3 className="card-title">Waste Stream Distribution</h3>
                 <p className="card-subtitle">Aggregate proportion of classified items by waste stream</p>
               </div>
-              {categoryCounts.some((value) => value > 0) ? (
-                <div style={{ height: '320px', position: 'relative' }}>
-                  <Doughnut data={doughnutData} options={chartOptions} />
-                </div>
-              ) : (
-                <p className="empty-state" style={{ padding: '2rem 1rem', textAlign: 'center' }}>
-                  Category breakdown is unavailable for these records.
-                </p>
-              )}
+              <div style={{ height: '320px', position: 'relative' }}>
+                <Doughnut data={doughnutData} options={chartOptions} />
+              </div>
             </div>
 
             <div className="card">
@@ -352,15 +346,9 @@ export default function AnalyticsPage() {
                 <h3 className="card-title">Telemetry Inflow Trend</h3>
                 <p className="card-subtitle">Classification frequency and localized object count</p>
               </div>
-              {trendLabels.length > 0 ? (
-                <div style={{ height: '320px', position: 'relative' }}>
-                  <Line data={trendData} options={chartOptions} />
-                </div>
-              ) : (
-                <p className="empty-state" style={{ padding: '2rem 1rem', textAlign: 'center' }}>
-                  Insufficient dated history to display an inflow trend.
-                </p>
-              )}
+              <div style={{ height: '320px', position: 'relative' }}>
+                <Line data={trendData} options={chartOptions} />
+              </div>
             </div>
           </div>
 

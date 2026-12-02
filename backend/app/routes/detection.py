@@ -6,13 +6,11 @@ and per-item wet/dry/hazardous disposal routing for mixed-waste images.
 """
 
 from typing import Optional
-from fastapi import APIRouter, File, UploadFile, HTTPException, Header, Depends, Request, status, Query
+from fastapi import APIRouter, File, UploadFile, HTTPException, Header, Request, status, Query
 
 from app.models.schemas import WasteDetectionResponse
 from app.services.detector_service import detector_service
 from app.services.annotation_service import annotation_service
-from app.auth.dependencies import get_optional_current_user
-from app.auth.models import AuthenticatedUser
 from app.routes.predict import get_client_ip, check_rate_limit
 
 router = APIRouter(tags=["Multi-Object Detection"])
@@ -27,8 +25,7 @@ async def detect_mixed_waste(
     file: UploadFile = File(...),
     include_annotation: bool = True,
     conf_threshold: Optional[float] = Query(None, ge=0.05, le=1.0, description="Minimum confidence threshold for object detection"),
-    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
-    current_user: Optional[AuthenticatedUser] = Depends(get_optional_current_user)
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key")
 ):
     """
     Accepts an uploaded image containing multiple waste items, detects individual
@@ -37,7 +34,7 @@ async def detect_mixed_waste(
     """
     # 1. Enforce per-client rate limit (30 requests/min)
     client_ip = get_client_ip(request)
-    rate_limit_key = current_user.uid if current_user else f"ip:{client_ip}"
+    rate_limit_key = f"ip:{client_ip}"
     check_rate_limit(rate_limit_key)
 
     # 2. Validate MIME content type
@@ -90,7 +87,7 @@ async def detect_mixed_waste(
         ts = datetime.utcnow().strftime("%Y%m%d%H%M%S")
         unique_suffix = uuid.uuid4().hex[:6]
         record_id = f"DET-{ts}-{unique_suffix}"
-        user_id = current_user.uid if current_user else "public-citizen"
+        user_id = "public-citizen"
 
         dominant_type = "Recyclable / Dry Waste"
         if response.summary.wet_items > response.summary.dry_items:

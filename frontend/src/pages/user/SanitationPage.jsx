@@ -20,21 +20,15 @@ export default function SanitationPage() {
   const [intel, setIntel] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [isRestricted, setIsRestricted] = useState(false);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
-    setIsRestricted(false);
     try {
       const data = await api.getSanitation();
       setIntel(data);
     } catch (err) {
-      if (err.status === 403 || err.message?.toLowerCase().includes('administrator') || err.message?.toLowerCase().includes('forbidden')) {
-        setIsRestricted(true);
-      } else {
-        setError(err.message || 'Failed to retrieve sanitation intelligence assessment.');
-      }
+      setError(err.message || 'Failed to retrieve sanitation intelligence assessment.');
     } finally {
       setLoading(false);
     }
@@ -107,32 +101,8 @@ export default function SanitationPage() {
         No physical IoT bin sensors, optical fullness monitors, or municipal telemetry devices are deployed.
       </div>
 
-      {/* Restricted Access Console Banner */}
-      {isRestricted && (
-        <div className="card" style={{ textAlign: 'center', padding: '3.5rem 1.5rem', marginBottom: '1.5rem' }}>
-          <div style={{ fontSize: '3rem', marginBottom: '1rem' }}>🛡️</div>
-          <h2 style={{ fontSize: '1.4rem', color: '#111827', marginBottom: '0.5rem' }}>
-            Restricted Operational Console
-          </h2>
-          <p style={{ maxWidth: '600px', margin: '0 auto 1.5rem', color: '#4b5563', lineHeight: 1.6 }}>
-            Sanitation Intelligence is an administrative supervisory console reserved for verified municipal officials and system operators. Citizen accounts are restricted from accessing system-wide disposal telemetry in accordance with municipal data governance policies.
-          </p>
-          <div style={{ display: 'flex', gap: '10px', justifyContent: 'center', flexWrap: 'wrap' }}>
-            <Link to="/login" className="btn btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-              Sign In with Administrator Privileges
-            </Link>
-            <Link to="/dashboard" className="btn btn-outline">
-              Return to Citizen Dashboard
-            </Link>
-            <Link to="/detect" className="btn btn-outline" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-              <FiCamera /> Record Waste Inflow
-            </Link>
-          </div>
-        </div>
-      )}
-
       {/* Error Alert */}
-      {!isRestricted && error && (
+      {error && (
         <div className="alert alert-danger" style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
             <strong>Service Communication Error:</strong> {error}

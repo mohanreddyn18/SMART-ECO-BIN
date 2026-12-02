@@ -7,19 +7,6 @@
 
 ---
 
-## Current Workspace Verification (2026-10-23)
-
-This section supersedes older status claims below where they conflict with the current checkout.
-
-- **Frontend build:** Passed with `npm run build` (Vite 5.4.21).
-- **Focused authentication/RBAC tests:** Passed, 13 tests.
-- **Local development token smoke check:** Passed with development mode explicitly enabled.
-- **Anomaly checks:** Use deterministic thresholds on stored records, not Isolation Forest. The checks make no sensor or location claims.
-- **Local services:** Not running at the time of this check; ports 5173 and 8001 were not listening.
-- **Production deployment:** Not verified. `gcloud` and `vercel` CLIs are unavailable; Docker is installed but its engine is not running. No authorized cloud project or production backend URL is configured in this workspace.
-- **Cross-device authentication:** Not available in local demo mode. Requires a configured production Firebase/OIDC identity flow and deployed backend.
-- **Real-photo model validation:** Not performed in this workspace verification; a previous generated-image classifier smoke check does not establish real-photo accuracy.
-
 ## Phase Overview
 
 | Phase | Description | Status | Verification Result |

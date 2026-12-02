@@ -1,5 +1,4 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
 import {
   HiOutlineHome,
   HiOutlineCamera,
@@ -8,13 +7,7 @@ import {
   HiOutlineShieldCheck,
   HiOutlineExclamationTriangle,
   HiOutlineLightBulb,
-  HiOutlineChatBubbleLeftRight,
-  HiOutlineUser,
-  HiOutlineCog6Tooth,
-  HiOutlineArrowRightOnRectangle,
-  HiOutlineUsers,
-  HiOutlineDocumentText,
-  HiOutlineCpuChip
+  HiOutlineChatBubbleLeftRight
 } from 'react-icons/hi2';
 
 const userNavItems = [
@@ -31,37 +24,12 @@ const userNavItems = [
   ]},
   { section: 'AI Assistant', items: [
     { to: '/wasteai', icon: HiOutlineChatBubbleLeftRight, label: 'WasteAI' },
-  ]},
-  { section: 'Account', items: [
-    { to: '/profile', icon: HiOutlineUser, label: 'Profile' },
-    { to: '/settings', icon: HiOutlineCog6Tooth, label: 'Settings' },
-  ]}
-];
-
-const adminNavItems = [
-  { section: 'Overview', items: [
-    { to: '/admin/dashboard', icon: HiOutlineHome, label: 'Dashboard' },
-    { to: '/admin/users', icon: HiOutlineUsers, label: 'Users' },
-    { to: '/admin/records', icon: HiOutlineDocumentText, label: 'Waste Records' },
-    { to: '/admin/analytics', icon: HiOutlineChartBar, label: 'Waste Analytics' },
-  ]},
-  { section: 'Intelligence', items: [
-    { to: '/admin/sanitation', icon: HiOutlineShieldCheck, label: 'Sanitation Intelligence' },
-    { to: '/admin/anomalies', icon: HiOutlineExclamationTriangle, label: 'Anomaly Detection' },
-    { to: '/admin/predictions', icon: HiOutlineLightBulb, label: 'Predictive Insights' },
-  ]},
-  { section: 'AI', items: [
-    { to: '/admin/sanitationai', icon: HiOutlineCpuChip, label: 'SanitationAI' },
-  ]},
-  { section: 'System', items: [
-    { to: '/admin/settings', icon: HiOutlineCog6Tooth, label: 'Settings' },
   ]}
 ];
 
 export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose }) {
-  const { isAdmin, logout } = useAuth();
   const location = useLocation();
-  const navItems = isAdmin ? adminNavItems : userNavItems;
+  const navItems = userNavItems;
 
   return (
     <>
@@ -73,9 +41,7 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
           <div className="sidebar-brand-icon">E</div>
           <div className="sidebar-brand-text">
             <span className="sidebar-brand-name">EcoSort AI</span>
-            <span className="sidebar-brand-tagline">
-              {isAdmin ? 'Admin Panel' : 'Smart Waste'}
-            </span>
+            <span className="sidebar-brand-tagline">Smart Waste</span>
           </div>
         </div>
 
@@ -102,14 +68,6 @@ export default function Sidebar({ collapsed, onToggle, mobileOpen, onMobileClose
           </div>
         ))}
 
-        <div className="sidebar-footer">
-          <button className="sidebar-link" onClick={logout} style={{ width: '100%' }}>
-            <span className="sidebar-link-icon">
-              <HiOutlineArrowRightOnRectangle />
-            </span>
-            <span>Logout</span>
-          </button>
-        </div>
       </aside>
     </>
   );

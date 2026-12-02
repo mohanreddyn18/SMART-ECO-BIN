@@ -16,10 +16,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip install --no-cache-dir --prefix=/install/deps \
     torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
-# Copy the backend requirements file from the repository-root build context.
-COPY backend/requirements.txt ./requirements.txt
-RUN grep -Ev '^(torch|torchvision)([<=>!~].*)?$' requirements.txt > runtime-requirements.txt && \
-    pip install --no-cache-dir --prefix=/install/deps -r runtime-requirements.txt
+# Copy requirements and install remaining backend dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir --prefix=/install/deps -r requirements.txt
 
 # ------------------------------------------------------------------------------
 # Production Runtime Stage
@@ -60,9 +59,7 @@ ENV PYTHONUNBUFFERED=1 \
     METADATA_PATH=/app/ml/metadata/model_metadata.json \
     PORT=8080 \
     ENVIRONMENT=production \
-    ALLOW_DEV_AUTH=false \
-    AUTH_PROVIDER=firebase \
-    STORAGE_PROVIDER=firestore
+    STORAGE_PROVIDER=local
 
 # Cloud Run dynamic port binding
 EXPOSE 8080

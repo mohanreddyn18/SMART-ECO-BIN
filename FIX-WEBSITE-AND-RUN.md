@@ -12,8 +12,7 @@
    python -m pip install --upgrade pip
    pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
    pip install -r requirements.txt
-   $env:ENVIRONMENT="development"; $env:ALLOW_DEV_AUTH="true"; $env:AUTH_PROVIDER="auto"
-   python -m uvicorn main:app --host 127.0.0.1 --port 8001 --reload
+   python -m uvicorn main:app --host 127.0.0.1 --port 8000 --reload
    ```
 4. A second terminal, from repository root:
    ```powershell
@@ -21,7 +20,7 @@
    npm ci
    npm run dev
    ```
-5. Open `http://localhost:5173`; test backend at `http://127.0.0.1:8001/health` and API docs at `http://127.0.0.1:8001/docs`.
+5. Open `http://localhost:5173`; test backend at `http://127.0.0.1:8000/health` and API docs at `http://127.0.0.1:8000/docs`.
 
 Keep both terminals open. Local `.env` must be at `backend/.env` because Uvicorn is started from `backend/`.
 

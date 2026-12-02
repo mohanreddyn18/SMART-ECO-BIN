@@ -11,4 +11,9 @@ async def get_system_analytics(
     start_date: Optional[str] = Query(None, description="ISO Start date for custom filter (YYYY-MM-DD)"),
     end_date: Optional[str] = Query(None, description="ISO End date for custom filter (YYYY-MM-DD)")
 ):
-    return analytics_service.get_macro_analytics(period=period, start_date=start_date, end_date=end_date)
+    return analytics_service.get_macro_analytics(
+        period=period,
+        start_date=start_date,
+        end_date=end_date,
+        public_only=True
+    )

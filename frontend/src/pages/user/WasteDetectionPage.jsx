@@ -23,12 +23,8 @@ export default function WasteDetectionPage() {
   const [preview, setPreview] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
-  const [isDragging, setIsDragging] = useState(false);
   const [result, setResult] = useState(null);
   const [detectionResult, setDetectionResult] = useState(null);
-  const [aiExplanation, setAiExplanation] = useState('');
-  const [aiExplanationError, setAiExplanationError] = useState('');
-  const [aiExplanationLoading, setAiExplanationLoading] = useState(false);
   const [confThreshold, setConfThreshold] = useState(0.25);
 
   // Camera states and refs
@@ -64,11 +60,6 @@ export default function WasteDetectionPage() {
       stopCameraStream();
     };
   }, []);
-
-  useEffect(() => {
-    if (!preview) return undefined;
-    return () => URL.revokeObjectURL(preview);
-  }, [preview]);
 
   const handleModeSwitch = (mode) => {
     setError('');
@@ -171,14 +162,10 @@ export default function WasteDetectionPage() {
     const objectUrl = URL.createObjectURL(selectedFile);
     setPreview(objectUrl);
     setResult(null);
-    setDetectionResult(null);
-    setAiExplanation('');
-    setAiExplanationError('');
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
-    setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       handleFileSelect(e.dataTransfer.files[0]);
     }
@@ -186,7 +173,6 @@ export default function WasteDetectionPage() {
 
   const handleDragOver = (e) => {
     e.preventDefault();
-    setIsDragging(true);
   };
 
   const handleClassify = async (overrideThreshold = null) => {
@@ -194,8 +180,6 @@ export default function WasteDetectionPage() {
 
     setLoading(true);
     setError('');
-    setAiExplanation('');
-    setAiExplanationError('');
 
     try {
       const idempotencyKey = `req-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
@@ -224,43 +208,10 @@ export default function WasteDetectionPage() {
     setPreview(null);
     setResult(null);
     setDetectionResult(null);
-    setAiExplanation('');
-    setAiExplanationError('');
     setError('');
     setCameraError('');
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
-    }
-  };
-
-  const explainClassification = async () => {
-    if (!result || aiExplanationLoading) return;
-
-    setAiExplanationLoading(true);
-    setAiExplanationError('');
-    setAiExplanation('');
-    try {
-      const response = await api.queryWasteAI(
-        'Explain this classification and its disposal recommendation in simple language.',
-        {
-          predicted_class: result.predictedClass,
-          confidence: result.confidence,
-          waste_type: result.wasteType,
-          recommendation: result.recommendation,
-          disposal_bin: result.disposalBin,
-          requires_manual_review: Boolean(result.requiresManualReview)
-        }
-      );
-      if (!response?.reply) {
-        throw new Error('WasteAI returned no explanation.');
-      }
-      setAiExplanation(response.reply);
-    } catch (requestError) {
-      setAiExplanationError(
-        requestError.message || 'WasteAI could not explain this result.'
-      );
-    } finally {
-      setAiExplanationLoading(false);
     }
   };
 
@@ -275,6 +226,15 @@ export default function WasteDetectionPage() {
               : 'Intelligent real-time waste detection and digital software-compartment routing (MobileNetV2 12-Class)'}
           </p>
         </div>
+
+        <section className="classification-photo-banner">
+          <img src="/images/recycling-detail.jpg" alt="" />
+          <div>
+            <span>IMAGE-BASED WASTE CLASSIFICATION</span>
+            <h2>One photo. A clearer next step.</h2>
+            <p>Use the existing EcoSort model to identify a single item or scan a mixed-waste image.</p>
+          </div>
+        </section>
 
         {/* Analysis Mode Selector */}
         <div style={{ display: 'flex', background: '#e2e8f0', borderRadius: '8px', padding: '4px' }}>
@@ -329,7 +289,7 @@ export default function WasteDetectionPage() {
         <div className="alert alert-info" style={{ marginBottom: '1.25rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '8px', background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: '0.75rem 1rem', borderRadius: '8px' }}>
           <FiShield style={{ flexShrink: 0, fontSize: '1.1rem', color: '#15803d' }} />
           <span>
-          <strong>Detector limitation:</strong> Labels depend on the configured object detector. The available TorchVision COCO detector is general-purpose, not validated for waste classification; disposal streams are rule-based estimates. Low-confidence or unmapped objects are sent for manual review.
+            <strong>AI Multi-Object Segregation:</strong> Deep neural detector localizes and classifies multiple waste items simultaneously, automatically mapping each detected object (plastics, packaging, metals, glass, paper, organics, textiles, and composite items) to its authoritative municipal stream.
           </span>
         </div>
       )}
@@ -398,19 +358,16 @@ export default function WasteDetectionPage() {
           {/* Mode 1: File Upload (when no preview) */}
           {!preview && inputMode === 'upload' && (
             <div
-              className={`upload-area${isDragging ? ' dragover' : ''}`}
+              className="upload-dropzone"
               role="button"
               tabIndex={0}
-              aria-label="Choose or drop a waste image"
+              aria-label="Choose a waste image or drag and drop it here"
               onDrop={handleDrop}
               onDragOver={handleDragOver}
-              onDragLeave={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget)) setIsDragging(false);
-              }}
               onClick={() => fileInputRef.current?.click()}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault();
                   fileInputRef.current?.click();
                 }
               }}
@@ -420,10 +377,7 @@ export default function WasteDetectionPage() {
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/jpg"
                 style={{ display: 'none' }}
-                onChange={(e) => {
-                  if (e.target.files?.[0]) handleFileSelect(e.target.files[0]);
-                  e.target.value = '';
-                }}
+                onChange={(e) => e.target.files?.[0] && handleFileSelect(e.target.files[0])}
               />
               <FiUploadCloud className="upload-icon" />
               <h3>Drag & drop waste image here</h3>
@@ -683,7 +637,7 @@ export default function WasteDetectionPage() {
               </h3>
               <p>
                 {analysisMode === 'multi'
-                  ? 'Sending image and waiting for object detection and disposal mapping...'
+                  ? 'Performing object-level bounding box localization and municipal disposal mapping...'
                   : 'Applying MobileNetV2 224x224 RGB preprocessing & forward pass...'}
               </p>
             </div>
@@ -748,39 +702,6 @@ export default function WasteDetectionPage() {
                   <div style={{ fontWeight: 500, color: '#1f2937', lineHeight: 1.5 }}>
                     {result.recommendation}
                   </div>
-                </div>
-
-                <div style={{ padding: '0.75rem 0', borderBottom: '1px solid #f3f4f6' }}>
-                  <button
-                    type="button"
-                    className="btn btn-outline btn-sm"
-                    onClick={explainClassification}
-                    disabled={aiExplanationLoading}
-                  >
-                    {aiExplanationLoading
-                      ? 'Generating explanation...'
-                      : 'Explain this result with WasteAI'}
-                  </button>
-                  <p style={{ color: '#6b7280', fontSize: '0.78rem', margin: '0.5rem 0 0' }}>
-                    Optional Gemini-generated explanation. Only the classifier result
-                    and disposal metadata are sent; the image is not shared. This
-                    explanation does not change the model prediction.
-                  </p>
-                  {aiExplanationError && (
-                    <div className="alert alert-error" role="alert" style={{ marginTop: '0.75rem' }}>
-                      {aiExplanationError}
-                    </div>
-                  )}
-                  {aiExplanation && (
-                    <div
-                      className="alert alert-info"
-                      role="status"
-                      style={{ marginTop: '0.75rem', whiteSpace: 'pre-wrap' }}
-                    >
-                      <strong>AI-generated explanation (not a new classification)</strong>
-                      <div style={{ marginTop: '0.35rem' }}>{aiExplanation}</div>
-                    </div>
-                  )}
                 </div>
 
                 {/* Timestamp */}
@@ -863,7 +784,7 @@ export default function WasteDetectionPage() {
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                           <span style={{ fontWeight: 700, fontSize: '0.95rem', color: '#1e293b', textTransform: 'capitalize' }}>
-                            #{item.detection_id} {item.label.replace(/_/g, ' ')}
+                            #{item.detection_id} {item.label.replace('_', ' ')}
                           </span>
                           <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                             <span className={`badge ${badgeClass}`} style={{ fontSize: '0.75rem' }}>

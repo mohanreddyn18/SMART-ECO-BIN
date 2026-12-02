@@ -26,7 +26,8 @@ import {
   FiArrowRight,
   FiRefreshCw,
   FiInfo,
-  FiInbox
+  FiInbox,
+  FiMessageCircle
 } from 'react-icons/fi';
 
 ChartJS.register(
@@ -45,7 +46,6 @@ export default function DashboardPage() {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [analytics, setAnalytics] = useState(null);
-  const [storageStatus, setStorageStatus] = useState(null);
   const [recentRecords, setRecentRecords] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -58,18 +58,16 @@ export default function DashboardPage() {
     setLoading(true);
     setError('');
     try {
-      const [analyticsData, historyData, storageData] = await Promise.all([
+      const [analyticsData, historyData] = await Promise.all([
         api.getAnalytics({
           period: activePeriod,
           startDate: activeStart,
           endDate: activeEnd
         }),
-        api.getHistory({ limit: 8 }),
-        api.getStorageStatus()
+        api.getHistory({ limit: 8 })
       ]);
       setAnalytics(analyticsData);
       setRecentRecords(Array.isArray(historyData) ? historyData : (historyData?.records || []));
-      setStorageStatus(storageData);
     } catch (err) {
       setError(err.message || 'Failed to retrieve telemetry and classification records.');
     } finally {
@@ -107,9 +105,9 @@ export default function DashboardPage() {
     datasets: [
       {
         data: categoryValues,
-        backgroundColor: ['#2563eb', '#10b981', '#f59e0b', '#6b7280'],
+        backgroundColor: ['#e74b52', '#43a67e', '#e4b45c', '#858585'],
         borderWidth: 2,
-        borderColor: '#ffffff'
+        borderColor: '#1b1b1b'
       }
     ]
   };
@@ -120,7 +118,7 @@ export default function DashboardPage() {
     plugins: {
       legend: {
         position: 'bottom',
-        labels: { boxWidth: 14, padding: 14, font: { size: 12 } }
+        labels: { boxWidth: 14, padding: 14, color: '#b8b8b8', font: { size: 12 } }
       }
     },
     cutout: '65%'
@@ -128,25 +126,25 @@ export default function DashboardPage() {
 
   // Chart configuration for Intake Trends
   const trendLabels = analytics?.volumeTrends?.map((d) => d.date?.split('-').slice(1).join('/') || d.date) || [];
-  const trendUploads = analytics?.volumeTrends?.map((d) => d.count ?? 0) || [];
-  const trendObjects = analytics?.volumeTrends?.map((d) => d.objects ?? 0) || [];
+  const trendUploads = analytics?.volumeTrends?.map((d) => d.count) || [];
+  const trendObjects = analytics?.volumeTrends?.map((d) => d.objects || d.count) || [];
 
   const trendData = {
-    labels: trendLabels,
+    labels: trendLabels.length ? trendLabels : ['Current Window'],
     datasets: [
       {
         label: 'Upload Sessions',
-        data: trendUploads,
-        borderColor: '#0284c7',
-        backgroundColor: 'rgba(2, 132, 199, 0.12)',
+        data: trendUploads.length ? trendUploads : [analytics?.totalUploads || 0],
+        borderColor: '#ed555d',
+        backgroundColor: 'rgba(237, 69, 77, 0.12)',
         tension: 0.3,
         fill: true
       },
       {
         label: 'Total Objects Localized',
-        data: trendObjects,
+        data: trendObjects.length ? trendObjects : [analytics?.totalObjectsDetected || 0],
         borderColor: '#10b981',
-        backgroundColor: 'rgba(16, 185, 129, 0.08)',
+        backgroundColor: 'rgba(67, 166, 126, 0.08)',
         tension: 0.3,
         fill: false,
         borderDash: [4, 4]
@@ -158,13 +156,44 @@ export default function DashboardPage() {
     responsive: true,
     maintainAspectRatio: false,
     plugins: {
-      legend: { position: 'top', labels: { boxWidth: 14, font: { size: 12 } } }
+      legend: { position: 'top', labels: { boxWidth: 14, color: '#b8b8b8', font: { size: 12 } } }
     },
     scales: {
-      y: { beginAtZero: true, ticks: { precision: 0 } },
-      x: { grid: { display: false } }
+      y: { beginAtZero: true, ticks: { precision: 0, color: '#999' }, grid: { color: 'rgba(255,255,255,0.07)' } },
+      x: { grid: { display: false }, ticks: { color: '#999' } }
     }
   };
+
+  const workspaceActions = [
+    {
+      to: '/detect',
+      title: 'Identify waste',
+      description: 'Upload a photo or use your camera.',
+      image: '/images/sorting-hero.jpg',
+      icon: <FiCamera />
+    },
+    {
+      to: '/history',
+      title: 'My waste history',
+      description: 'Review your recorded classifications.',
+      image: '/images/recycling-detail.jpg',
+      icon: <FiClock />
+    },
+    {
+      to: '/analytics',
+      title: 'Sanitation insights',
+      description: 'Explore trends from public classification records.',
+      image: '/images/recycling-facility.jpg',
+      icon: <FiActivity />
+    },
+    {
+      to: '/wasteai',
+      title: 'AI assistant',
+      description: 'Ask practical questions about sorting.',
+      image: '/images/phone-identification.jpg',
+      icon: <FiMessageCircle />
+    }
+  ];
 
   return (
     <div>
@@ -191,6 +220,56 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      <section className="dashboard-account-card">
+        <div className="dashboard-account-identity">
+          <div className="dashboard-account-avatar">E</div>
+          <div>
+            <span className="dashboard-account-eyebrow">PUBLIC WORKSPACE</span>
+            <h2>Welcome to EcoSort AI</h2>
+            <p>No account or sign-in required</p>
+          </div>
+        </div>
+        <div className="dashboard-account-actions">
+          <Link to="/detect" className="btn btn-primary">Identify waste</Link>
+          <Link to="/history" className="btn btn-outline">View project history</Link>
+        </div>
+      </section>
+
+      <section className="dashboard-welcome-visual">
+        <img src="/images/recycling-facility.jpg" alt="Separate recycling, compost, and waste bins" />
+        <div className="dashboard-welcome-shade" />
+        <div className="dashboard-welcome-copy">
+          <span>PUBLIC ECO SORT WORKSPACE</span>
+          <h2>Make your next sort a smart one.</h2>
+          <p>Identify everyday materials and get practical recommendations.</p>
+          <Link to="/detect" className="dashboard-welcome-link">Classify an item <FiArrowRight /></Link>
+        </div>
+      </section>
+
+      <section className="dashboard-quick-section" aria-label="Workspace shortcuts">
+        <div className="dashboard-quick-heading">
+          <div>
+            <span>YOUR WORKSPACE</span>
+            <h2>What would you like to do?</h2>
+          </div>
+          <p>Public tools powered by real EcoSort records</p>
+        </div>
+        <div className="dashboard-quick-grid">
+          {workspaceActions.map((action) => (
+            <Link to={action.to} className="dashboard-quick-card" key={action.to}>
+              <img src={action.image} alt="" loading="lazy" />
+              <span className="dashboard-quick-shade" />
+              <span className="dashboard-quick-icon">{action.icon}</span>
+              <span className="dashboard-quick-copy">
+                <strong>{action.title}</strong>
+                <small>{action.description}</small>
+              </span>
+              <FiArrowRight className="dashboard-quick-arrow" />
+            </Link>
+          ))}
+        </div>
+      </section>
 
       {/* Time-Based Filter Bar (Requirement 4) */}
       <div className="filter-bar">
@@ -233,14 +312,7 @@ export default function DashboardPage() {
         )}
 
         <div style={{ fontSize: '12px', color: '#6b7280', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span className="badge badge-info">
-            {storageStatus?.cloud_provider || analytics?.storageProvider || 'Active Registry'}
-          </span>
-          {storageStatus && (
-            <span className={`badge ${storageStatus.persistent_cloud_enabled ? 'badge-success' : 'badge-warning'}`}>
-              {storageStatus.persistent_cloud_enabled ? 'Cloud record storage enabled' : 'Cloud record storage not configured'}
-            </span>
-          )}
+          <span className="badge badge-info">{analytics?.storageProvider || 'Active Registry'}</span>
         </div>
       </div>
 
@@ -370,15 +442,9 @@ export default function DashboardPage() {
                     Full Analytics
                   </Link>
                 </div>
-                {categoryValues.some((value) => value > 0) ? (
-                  <div style={{ height: '280px', position: 'relative' }}>
-                    <Doughnut data={doughnutData} options={doughnutOptions} />
-                  </div>
-                ) : (
-                  <p className="empty-state" style={{ padding: '2rem 1rem', textAlign: 'center' }}>
-                    Category breakdown is unavailable for these records.
-                  </p>
-                )}
+                <div style={{ height: '280px', position: 'relative' }}>
+                  <Doughnut data={doughnutData} options={doughnutOptions} />
+                </div>
               </div>
 
               <div className="card">
@@ -389,15 +455,9 @@ export default function DashboardPage() {
                   </div>
                   <span className="badge badge-info">{analytics.storageProvider || 'Local Registry'}</span>
                 </div>
-                {trendLabels.length > 0 ? (
-                  <div style={{ height: '280px', position: 'relative' }}>
-                    <Line data={trendData} options={trendOptions} />
-                  </div>
-                ) : (
-                  <p className="empty-state" style={{ padding: '2rem 1rem', textAlign: 'center' }}>
-                    Insufficient dated history to display an intake trend.
-                  </p>
-                )}
+                <div style={{ height: '280px', position: 'relative' }}>
+                  <Line data={trendData} options={trendOptions} />
+                </div>
               </div>
             </div>
           )}

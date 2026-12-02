@@ -1,0 +1,27 @@
+{
+  "id": "/",
+  "name": "EcoSort AI",
+  "short_name": "EcoSort",
+  "description": "AI-assisted waste segregation and sanitation intelligence.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#141414",
+  "theme_color": "#141414",
+  "categories": ["utilities", "environment", "education"],
+  "icons": [
+    {
+      "src": "/icons/ecosort-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/ecosort-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

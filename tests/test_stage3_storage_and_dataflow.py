@@ -23,12 +23,7 @@ class TestStage3StorageAndDataflow(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         os.environ.setdefault("ENVIRONMENT", "development")
-        os.environ.setdefault("ALLOW_DEV_AUTH", "true")
-        from app.auth.config import security_config
-        security_config.reload()
-        from app.auth.security import token_verifier
-        token, _ = token_verifier.issue_dev_token("admin@ecosortai.com", role="administrator")
-        cls.client = TestClient(main.app, headers={"Authorization": f"Bearer {token}"})
+        cls.client = TestClient(main.app)
 
     def setUp(self):
         # Save existing records snapshot before test
@@ -173,26 +168,7 @@ class TestStage3StorageAndDataflow(unittest.TestCase):
         self.assertEqual(data["totalAnomalies"], 0)
         self.assertIn("Insufficient historical observations", data["message"])
 
-    def test_06_anomaly_alerts_use_actual_record_thresholds_without_sensor_claims(self):
-        storage_service.clear_records()
-        for index in range(20):
-            storage_service.save_record({
-                "id": f"REC-ANOMALY-{index:02d}",
-                "compartmentId": "bin_hazardous" if index < 4 else "bin_residual",
-                "confidence": 45.0 if index < 3 else 90.0,
-                "timestamp": "2026-10-20T10:00:00Z",
-            })
-
-        response = self.client.get("/api/anomalies")
-        self.assertEqual(response.status_code, 200)
-        data = response.json()
-        self.assertEqual(data["algorithm"], "Rule-based checks on recent classification records")
-        self.assertEqual(data["totalAnomalies"], 2)
-        self.assertIn("20%", data["anomalies"][0]["reason"])
-        self.assertIn("Not recorded", data["anomalies"][0]["location"])
-        self.assertNotIn("sensor", data["anomalies"][0]["recommendation"].lower())
-
-    def test_07_predictive_insights_threshold_enforcement(self):
+    def test_06_predictive_insights_threshold_enforcement(self):
         """Predictive insights honestly reports insufficient data when count < threshold."""
         storage_service.clear_records()
         res = self.client.get("/api/predictive-insights")

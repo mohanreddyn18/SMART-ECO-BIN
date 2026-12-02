@@ -1,14 +1,14 @@
 import time
 import uuid
+import hashlib
+from collections import OrderedDict
 from collections import defaultdict
 from datetime import datetime
 from typing import Optional
-from fastapi import APIRouter, File, UploadFile, HTTPException, Header, Depends, Request, status
+from fastapi import APIRouter, File, UploadFile, HTTPException, Header, Request, status
 from app.services.model_service import classifier_service
 from app.services.analytics_service import analytics_service
 from app.models.schemas import PredictionResponse
-from app.auth.dependencies import get_optional_current_user
-from app.auth.models import AuthenticatedUser
 
 router = APIRouter(tags=["Classification"])
 
@@ -20,11 +20,14 @@ import os
 _rate_limit_records = defaultdict(list)
 RATE_LIMIT_MAX_REQUESTS = 30
 RATE_LIMIT_WINDOW_SECONDS = 60
+_prediction_cache = OrderedDict()
+PREDICTION_CACHE_MAX_ENTRIES = 128
 
 
 def clear_rate_limits():
     """Resets in-memory rate limit records (used in test isolation)."""
     _rate_limit_records.clear()
+    _prediction_cache.clear()
 
 
 def get_client_ip(request: Request) -> str:
@@ -64,8 +67,7 @@ def check_rate_limit(client_id: str):
 async def predict_waste(
     request: Request,
     file: UploadFile = File(...),
-    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key"),
-    current_user: Optional[AuthenticatedUser] = Depends(get_optional_current_user)
+    x_idempotency_key: Optional[str] = Header(None, alias="X-Idempotency-Key")
 ):
     """
     Accepts an uploaded image, processes it through MobileNetV2,
@@ -74,7 +76,7 @@ async def predict_waste(
     """
     # 0. Apply per-client rate limit
     client_ip = get_client_ip(request)
-    rate_limit_key = current_user.uid if current_user else f"ip:{client_ip}"
+    rate_limit_key = f"ip:{client_ip}"
     check_rate_limit(rate_limit_key)
 
     # 1. Validate content type
@@ -89,7 +91,13 @@ async def predict_waste(
 
     # 3. Model inference
     try:
-        result = classifier_service.predict_image_bytes(contents)
+        cache_key = hashlib.sha256(contents).digest()
+        result = _prediction_cache.get(cache_key)
+        if result is None:
+            result = classifier_service.predict_image_bytes(contents)
+            _prediction_cache[cache_key] = result
+            if len(_prediction_cache) > PREDICTION_CACHE_MAX_ENTRIES:
+                _prediction_cache.popitem(last=False)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=f"Invalid image format: {str(e)}")
     except RuntimeError as e:
@@ -101,7 +109,7 @@ async def predict_waste(
     ts = datetime.utcnow().strftime("%Y%m%d%H%M%S")
     unique_suffix = uuid.uuid4().hex[:6]
     record_id = f"REC-{ts}-{unique_suffix}"
-    user_id = current_user.uid if current_user else "public-citizen"
+    user_id = "public-citizen"
 
     history_entry = {
         "id": record_id,

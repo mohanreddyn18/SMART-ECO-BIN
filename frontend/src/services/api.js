@@ -1,5 +1,3 @@
-import { getImageMimeType } from '../utils/helpers';
-
 /**
  * Central API Client for SMART ECO BIN Public Service Platform
  * ============================================================
@@ -13,8 +11,6 @@ import { getImageMimeType } from '../utils/helpers';
 const RAW_BASE = (import.meta.env?.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
 const API_BASE = RAW_BASE ? `${RAW_BASE}/api` : '/api';
 const HEALTH_URL = RAW_BASE ? `${RAW_BASE}/health` : '/health';
-const MISSING_PRODUCTION_API_MESSAGE =
-  'The backend API is not configured for this deployment. Set VITE_API_BASE_URL to the backend HTTPS origin and redeploy.';
 
 let currentAuthToken = null;
 let onUnauthorizedCallback = null;
@@ -42,10 +38,6 @@ class ApiError extends Error {
  * Universal request wrapper with error sanitization, token injection, and timeout guard.
  */
 async function request(endpoint, options = {}) {
-  if (import.meta.env.PROD && !RAW_BASE) {
-    throw new ApiError(MISSING_PRODUCTION_API_MESSAGE, 503);
-  }
-
   const url = `${API_BASE}${endpoint}`;
   const controller = new AbortController();
   const timeoutMs = options.timeout || 15000;
@@ -122,24 +114,7 @@ export const api = {
    * Health and System Status
    */
   async getHealth() {
-    if (import.meta.env.PROD && !RAW_BASE) {
-      return { status: 'unavailable', service: MISSING_PRODUCTION_API_MESSAGE };
-    }
-
-    try {
-      const response = await fetch(HEALTH_URL);
-      if (!response.ok) {
-        throw new ApiError(`Backend health check failed (HTTP ${response.status}).`, response.status);
-      }
-      return await response.json();
-    } catch (err) {
-      if (err instanceof ApiError) throw err;
-      throw new ApiError(
-        'Unable to contact the backend health endpoint.',
-        0,
-        { originalError: err.message }
-      );
-    }
+    return fetch(HEALTH_URL).then((res) => res.json()).catch(() => ({ status: 'unavailable', service: 'offline' }));
   },
 
   async getStorageStatus() {
@@ -154,11 +129,7 @@ export const api = {
     if (!file) throw new ApiError('No image file provided for classification.');
 
     const formData = new FormData();
-    const mimeType = getImageMimeType(file);
-    const uploadFile = mimeType && file.type !== mimeType
-      ? new File([file], file.name, { type: mimeType, lastModified: file.lastModified })
-      : file;
-    formData.append('file', uploadFile);
+    formData.append('file', file);
 
     const headers = {};
     if (idempotencyKey) {
@@ -181,11 +152,7 @@ export const api = {
     if (!file) throw new ApiError('No image file provided for waste detection.');
 
     const formData = new FormData();
-    const mimeType = getImageMimeType(file);
-    const uploadFile = mimeType && file.type !== mimeType
-      ? new File([file], file.name, { type: mimeType, lastModified: file.lastModified })
-      : file;
-    formData.append('file', uploadFile);
+    formData.append('file', file);
 
     const headers = {};
     if (idempotencyKey) {
@@ -270,15 +237,10 @@ export const api = {
   /**
    * WasteAI Assistant (POST /api/wasteai)
    */
-  async queryWasteAI(prompt, classificationResult = null) {
+  async queryWasteAI(prompt) {
     return request('/wasteai', {
       method: 'POST',
-      body: JSON.stringify({
-        prompt,
-        ...(classificationResult
-          ? { classification_result: classificationResult }
-          : {})
-      })
+      body: JSON.stringify({ prompt })
     });
   },
 
@@ -305,30 +267,10 @@ export const api = {
   },
 
   /**
-   * Firebase user directory (administrator only).
-   */
-  async getUsers(pageToken = null) {
-    const params = new URLSearchParams();
-    if (pageToken) params.set('page_token', pageToken);
-    const query = params.toString();
-    return request(`/auth/users${query ? `?${query}` : ''}`);
-  },
-
-  /**
-   * Controlled Development Token Issuance (POST /api/auth/demo-token)
-   */
-  async getDemoToken(email, role = 'citizen', name = 'Authorized User') {
-    return request('/auth/demo-token', {
-      method: 'POST',
-      body: JSON.stringify({ email, role, name })
-    });
-  },
-
-  /**
    * Administrative Record Deletion (DELETE /api/history/{id})
    */
   async deleteRecord(recordId) {
-    return request(`/history/${encodeURIComponent(recordId)}`, {
+    return request(`/history/${recordId}`, {
       method: 'DELETE'
     });
   },
@@ -338,6 +280,10 @@ export const api = {
    */
   async getSecurityPosture() {
     return request('/security/posture');
+  },
+
+  async getAdminUsers() {
+    return request('/auth/users');
   }
 };
 

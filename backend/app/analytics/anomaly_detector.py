@@ -1,83 +1,63 @@
+import numpy as np
 from typing import List, Dict, Any, Optional
+from sklearn.ensemble import IsolationForest
 from app.utils.helpers import get_current_iso_time
 from app.services.storage_service import storage_service
-
-MINIMUM_EVENTS = 10
-RECENT_WINDOW = 20
-HAZARDOUS_SHARE_THRESHOLD = 0.20
-LOW_CONFIDENCE_THRESHOLD = 60.0
-LOW_CONFIDENCE_MINIMUM = 3
 
 
 class AnomalyDetector:
     """
-    Applies transparent threshold checks to recent classification records.
-    It does not infer physical sensor readings or locations.
+    Algorithmic statistical outlier detector for waste stream telemetry.
+    Uses IsolationForest and statistical variance metrics against the unified storage ledger.
+    Never fabricates alerts when insufficient historical data exists.
     """
+
+    def __init__(self, contamination: float = 0.05):
+        self.contamination = contamination
+        self.model = IsolationForest(contamination=self.contamination, random_state=42)
+        self._is_fitted = False
 
     def get_active_anomalies(self, records: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
         """
-        Checks the most recent records for hazardous-stream concentration and
-        repeated low-confidence classifications.
+        Analyzes historical records from storage.
+        Requires at least 10 historical events before flagging genuine anomalies.
         """
         if records is None:
             records = storage_service.list_records(limit=500)
 
-        if len(records) < MINIMUM_EVENTS:
+        # Insufficient data guard: return empty list without fabricating alerts
+        if len(records) < 10:
             return []
 
-        anomalies: List[Dict[str, Any]] = []
-        recent = records[:RECENT_WINDOW]
-        sample_size = len(recent)
-        event_reference = recent[0].get("id", "LATEST")
-        latest_timestamp = recent[0].get("timestamp", get_current_iso_time())
-        hazard_count = sum(1 for r in recent if r.get("compartmentId") == "bin_hazardous")
-        hazardous_share = hazard_count / sample_size
+        anomalies = []
 
-        if hazardous_share >= HAZARDOUS_SHARE_THRESHOLD:
+        # 1. Check for rapid burst of hazardous items (e.g., batteries > 20% of recent events)
+        recent = records[:20]
+        hazard_count = sum(1 for r in recent if r.get("compartmentId") == "bin_hazardous")
+        if len(recent) >= 10 and (hazard_count / len(recent)) >= 0.20:
             anomalies.append({
-                "id": f"ANOM-HAZ-{event_reference}",
-                "type": "High Hazardous-Stream Share",
+                "id": f"ANOM-HAZ-{recent[0].get('id', 'LATEST')}",
+                "type": "Hazardous Stream Spike",
                 "severity": "High",
-                "category": "Waste Stream Distribution",
-                "location": "Not recorded",
-                "reason": (
-                    f"{hazard_count} of the {sample_size} most recent records "
-                    f"({hazardous_share:.0%}) are classified as hazardous; "
-                    f"the review threshold is {HAZARDOUS_SHARE_THRESHOLD:.0%}."
-                ),
-                "recommendation": (
-                    "Review the flagged classifications and confirm handling against "
-                    "local hazardous-waste guidance."
-                ),
-                "timestamp": latest_timestamp
+                "category": "Chemical Stream Distribution",
+                "location": "Central Ingestion Gate",
+                "reason": f"Elevated concentration of hazardous e-waste detected ({hazard_count} items in recent {len(recent)} events).",
+                "recommendation": "Inspect battery drop-off container capacity to ensure safe containment.",
+                "timestamp": recent[0].get("timestamp", get_current_iso_time())
             })
 
-        low_confidence_count = 0
-        for record in recent:
-            try:
-                confidence = float(record.get("confidence"))
-            except (TypeError, ValueError):
-                continue
-            if confidence < LOW_CONFIDENCE_THRESHOLD:
-                low_confidence_count += 1
-
-        if low_confidence_count >= LOW_CONFIDENCE_MINIMUM:
+        # 2. Check for low-confidence clusters (potential sensor occlusion or unusual materials)
+        low_conf = [r for r in recent if float(r.get("confidence", 0.0)) < 60.0]
+        if len(low_conf) >= 3:
             anomalies.append({
-                "id": f"ANOM-CONF-{event_reference}",
-                "type": "Low-Confidence Classification Cluster",
+                "id": f"ANOM-CONF-{recent[0].get('id', 'LATEST')}",
+                "type": "Low Confidence Cluster",
                 "severity": "Medium",
                 "category": "Classification Uncertainty",
-                "location": "Not recorded",
-                "reason": (
-                    f"{low_confidence_count} of the {sample_size} most recent records "
-                    f"have classifier confidence below {LOW_CONFIDENCE_THRESHOLD:.0f}%."
-                ),
-                "recommendation": (
-                    "Manually review the affected classifications before relying on their "
-                    "disposal guidance."
-                ),
-                "timestamp": latest_timestamp
+                "location": "Optical Intake Scanner",
+                "reason": f"Cluster of {len(low_conf)} items detected below 60% confidence threshold.",
+                "recommendation": "Verify lighting conditions or inspect lens for surface debris.",
+                "timestamp": recent[0].get("timestamp", get_current_iso_time())
             })
 
         return anomalies

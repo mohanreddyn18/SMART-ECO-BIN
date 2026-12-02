@@ -15,16 +15,10 @@ backend/.venv/
 !.env.example
 *.pem
 *.key
-*.p12
-*.pfx
-*.crt
-*.cer
-*.der
 credentials.json
 firebase-service-account.json
 serviceAccountKey.json
 *serviceAccount*.json
-**/uploads/
 
 # Local Runtime Database & Ledgers
 backend/data/*.json
@@ -59,8 +53,6 @@ firebase-debug.log*
 *.tmp
 *.bak
 scratch/
-.pytest_cache/
-.coverage
 
 # Archives & Distribution Bundles
 *.zip

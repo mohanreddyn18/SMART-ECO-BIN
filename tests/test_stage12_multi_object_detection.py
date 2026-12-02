@@ -31,7 +31,7 @@ os.environ["STORAGE_PROVIDER"] = "local"
 os.environ.pop("JWT_DEV_SECRET", None)
 
 from main import app
-from app.services.detector_service import detector_service, BaseDetectorBackend
+from app.services.detector_service import detector_service, BaseDetectorBackend, TorchVisionDetectorBackend
 from app.services.waste_routing_service import waste_routing_service, WasteRoutingService
 from app.services.annotation_service import annotation_service
 from app.routes.predict import clear_rate_limits
@@ -234,7 +234,18 @@ class TestMultiObjectWasteDetection(unittest.TestCase):
         self.assertIn("No waste items detected", data["message"])
 
     # --------------------------------------------------------------------------
-    # 5. Confidence-Threshold Filtering
+    # 5. Generic COCO detector cannot become a waste detector via unsafe labels
+    # --------------------------------------------------------------------------
+    def test_05_generic_coco_filter_rejects_non_waste_labels(self):
+        allowed = TorchVisionDetectorBackend.WASTE_RELEVANT_COCO_LABELS
+        self.assertIn("bottle", allowed)
+        self.assertIn("banana", allowed)
+        self.assertNotIn("person", allowed)
+        self.assertNotIn("dog", allowed)
+        self.assertNotIn("cat", allowed)
+
+    # --------------------------------------------------------------------------
+    # 6. Confidence-Threshold Filtering
     # --------------------------------------------------------------------------
     def test_05_confidence_threshold_filtering(self):
         """Detections below confidence threshold are routed to manual review or filtered."""

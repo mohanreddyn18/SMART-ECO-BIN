@@ -159,6 +159,17 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
         self.classes: List[str] = []
         self._load()
 
+    WASTE_RELEVANT_COCO_LABELS = {
+        "bottle", "wine glass", "cup", "bowl", "banana", "apple", "orange",
+        "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "sandwich",
+        "potted plant", "book", "fork", "knife", "spoon", "plate", "vase",
+        "backpack", "handbag", "suitcase", "chair", "couch", "bed",
+        "dining table", "bench", "toilet", "sink", "cell phone", "laptop",
+        "mouse", "keyboard", "remote", "microwave", "toaster", "tv", "oven",
+        "refrigerator", "clock", "hair drier", "toothbrush", "scissors",
+        "bicycle", "car", "motorcycle", "bus", "train", "truck", "boat",
+    }
+
     def _load(self):
         try:
             import torchvision.models.detection as d
@@ -231,7 +242,9 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
             "weights_path": os.path.basename(self.weights_path) if self.weights_path else None,
             "device": self.device,
             "architecture": "ssdlite320_mobilenet_v3_large",
-            "num_classes": len(self.classes) if self.classes else 91
+            "num_classes": len(self.classes) if self.classes else 91,
+            "training_scope": "generic_coco_not_waste_tuned",
+            "waste_label_filter": "enabled"
         }
 
     def detect(
@@ -254,8 +267,11 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
         scores = predictions["scores"].cpu()
         labels = predictions["labels"].cpu()
 
-        # Filter by conf_threshold
-        mask = scores >= conf_threshold
+        # This checkpoint is generic COCO, not a waste-tuned detector. Require a
+        # conservative score for waste routing and filter to known container,
+        # food, packaging, furniture, and electronics COCO labels.
+        safe_confidence_threshold = max(float(conf_threshold), 0.55)
+        mask = scores >= safe_confidence_threshold
         boxes = boxes[mask]
         scores = scores[mask]
         labels = labels[mask]
@@ -275,6 +291,9 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
             lid = int(label_id.item())
             class_name = self.classes[lid] if (self.classes and lid < len(self.classes)) else f"class_{lid}"
             if class_name in ("__background__", "N/A"):
+                continue
+            normalized_label = str(class_name).strip().lower()
+            if normalized_label not in self.WASTE_RELEVANT_COCO_LABELS:
                 continue
 
             xyxy = box.tolist()
@@ -316,29 +335,20 @@ class WasteDetectorService:
         self.iou_threshold = DEFAULT_IOU_THRESHOLD
         self.backend: Optional[BaseDetectorBackend] = None
         self.model_status = "not_configured"
-        configured_path = (
-            model_path
-            or os.getenv("WASTE_DETECTOR_MODEL_PATH")
-            or os.getenv("DETECTOR_MODEL_PATH")
-        )
-        repository_root = os.path.abspath(
-            os.path.join(os.path.dirname(__file__), "..", "..", "..")
-        )
+        self.model_path = model_path or os.getenv("WASTE_DETECTOR_MODEL_PATH")
 
         # Discover default weights paths
-        candidate_paths = []
-        if configured_path:
-            candidate_paths.append(configured_path)
-            if not os.path.isabs(configured_path):
-                candidate_paths.append(os.path.join(repository_root, configured_path))
-        candidate_paths.extend([
-            os.path.join(repository_root, "ml", "model", "waste_detector.pt"),
-            os.path.join(repository_root, "ml", "model", "waste_detector.pth"),
-        ])
-        self.model_path = next(
-            (os.path.abspath(path) for path in candidate_paths if os.path.exists(path)),
-            None,
-        )
+        if not self.model_path:
+            candidate_paths = [
+                os.path.join(os.path.dirname(__file__), "..", "..", "..", "ml", "model", "waste_detector.pt"),
+                os.path.join(os.path.dirname(__file__), "..", "..", "..", "ml", "model", "waste_detector.pth"),
+                "ml/model/waste_detector.pt",
+                "ml/model/waste_detector.pth"
+            ]
+            for p in candidate_paths:
+                if os.path.exists(p):
+                    self.model_path = os.path.abspath(p)
+                    break
 
         if self.model_path and os.path.exists(self.model_path):
             self._init_real_backend(self.model_path)

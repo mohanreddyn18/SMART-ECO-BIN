@@ -8,14 +8,13 @@ import {
   FiArrowRight,
   FiBox
 } from 'react-icons/fi';
-import { COMPARTMENTS } from '../data/mockData';
 
 export default function DigitalSegregationSimulation({ result, imageSrc, onReset }) {
   const [simStep, setSimStep] = useState(0); // 0: Intake/Scan, 1: Diverting/Transit, 2: Deposited
   const [isAnimating, setIsAnimating] = useState(true);
 
   const targetCompartmentId = result?.compartmentId || 'bin_residual';
-  const targetMeta = COMPARTMENTS[targetCompartmentId] || {
+  const targetMeta = {
     id: targetCompartmentId,
     name: result?.destinationCompartment || 'General Residual Waste Bin',
     stream: result?.wasteType || 'General Waste',

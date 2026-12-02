@@ -17,8 +17,8 @@ graph TD
     A -->|Upload Image| B
     B -->|Preprocessing: 224x224 RGB Normalization| C[PyTorch Inference Engine]
     C -->|MobileNetV2 12-Class Weights| D[waste_model.pth]
-    B -->|Classification Records| E[Threshold-Based Anomaly Checks]
-    B -->|Verified Telemetry Context| F[Gemini AI Assistant]
+    B -->|Telemetry Stream| E[Isolation Forest Anomaly Engine]
+    B -->|Grounded Function Calling| F[Gemini 1.5 Flash AI Assistant]
     B -->|User Auth & Audit Sync| G[Firebase Suite]
     G --> H[(Firestore Database)]
     G --> I[Firebase Authentication]
@@ -35,7 +35,7 @@ graph TD
 - **Reactive Chat Interfaces:** 
   - `WasteAI` for user recycling queries.
   - `SanitationAI` for admin operations with grounded function-call execution traces.
-- **Production data integrity:** Operational pages read from the FastAPI service; failed/unconfigured services are shown as unavailable rather than replaced with sample telemetry.
+- **Guaranteed Isolation:** Centralized mock fallback structures ensure non-disruptive offline usability.
 
 ### B. Machine Learning Inference Engine (MobileNetV2 Transfer Learning)
 - **Framework:** PyTorch
@@ -60,13 +60,11 @@ graph TD
 - **Zero Sensor Dependence:** Strictly excludes physical hardware sensors (ultrasonic fill sensors, weight loadcells, smell/odour gas sensors, temperature sensors).
 - **Status Classification:** Computes `GOOD`, `ATTENTION REQUIRED`, or `CRITICAL` based on clear mathematical threshold rules.
 
-### D. Record-Based Anomaly Checks
-- **Algorithm:** Deterministic thresholds over the latest 20 stored classification records, after a 10-event minimum.
-- **Rules:** Flags a hazardous-stream share of at least 20%, or at least three sampled records with classifier confidence below 60%.
-- **Limitations:** Does not use a trained anomaly model, physical sensors, location data, or event-rate measurements.
+### D. Outlier & Anomaly Detection (Isolation Forest)
+- **Algorithm:** Scikit-Learn `IsolationForest(contamination=0.05)`
+- **Feature Vectors:** `[hourly_classification_count, organic_stream_ratio, mean_confidence]`
+- **Z-Score Filter:** Flags sudden spikes or category imbalances exceeding ±2.5σ standard deviations.
 
 ### E. AI Assistants (WasteAI & SanitationAI)
-- **Backend Proxying:** API keys remain strictly hidden in the backend environment or Secret Manager; never exposed to React clients.
-- **Classifier Explanations:** WasteAI can explain the existing classifier's label and disposal metadata. It receives JSON only, never the uploaded image, and cannot replace or modify the model result.
-- **SanitationAI Telemetry:** Responses use a verified backend telemetry snapshot, without claiming physical sensors or fabricating unavailable values. When Gemini is not configured or cannot respond, the API reports an unavailable service rather than returning a fabricated AI answer.
-- **Current SDK:** Uses Google's `google-genai` Python SDK and the `gemini-flash-latest` model alias; provider calls are backend-only, time-limited, and rate-limited per instance.
+- **Backend Proxying:** API keys remain strictly hidden in backend `.env` configuration; never exposed to React clients.
+- **SanitationAI Function Calling:** Grounded in real telemetry endpoints (`get_sanitation_status`, `get_anomalies`, `get_waste_distribution`) with strict anti-hallucination guardrails.

@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from '../components/layout/Sidebar';
 import Header from '../components/layout/Header';
+import { NavLink } from 'react-router-dom';
+import { HiOutlineHome, HiOutlineCamera, HiOutlineClock, HiOutlineChartBar, HiOutlineUser } from 'react-icons/hi2';
 
 const PAGE_TITLES = {
   '/dashboard': { title: 'Dashboard', subtitle: 'Overview of your waste management activity' },
@@ -12,18 +14,6 @@ const PAGE_TITLES = {
   '/anomalies': { title: 'Anomaly Detection', subtitle: 'Detect unusual patterns in waste data' },
   '/predictions': { title: 'Predictive Insights', subtitle: 'Forecast waste trends from historical data' },
   '/wasteai': { title: 'WasteAI', subtitle: 'AI assistant for waste management questions' },
-  '/profile': { title: 'Profile', subtitle: 'Manage your account information' },
-  '/settings': { title: 'Settings', subtitle: 'Application preferences and configuration' },
-  // Admin pages
-  '/admin/dashboard': { title: 'Admin Dashboard', subtitle: 'System overview and statistics' },
-  '/admin/users': { title: 'Users', subtitle: 'Manage system users' },
-  '/admin/records': { title: 'Waste Records', subtitle: 'All classification records' },
-  '/admin/analytics': { title: 'Waste Analytics', subtitle: 'System-wide analytics and charts' },
-  '/admin/sanitation': { title: 'Data-driven Sanitation Intelligence', subtitle: 'System-wide sanitation analysis' },
-  '/admin/anomalies': { title: 'Anomaly Detection', subtitle: 'System-wide anomaly analysis' },
-  '/admin/predictions': { title: 'Predictive Insights', subtitle: 'System-wide predictive analytics' },
-  '/admin/sanitationai': { title: 'SanitationAI', subtitle: 'AI assistant for sanitation management' },
-  '/admin/settings': { title: 'Settings', subtitle: 'System configuration' },
 };
 
 export default function DashboardLayout() {
@@ -59,6 +49,11 @@ export default function DashboardLayout() {
         <main className="page-content">
           <Outlet />
         </main>
+        <nav className="mobile-bottom-nav" aria-label="Mobile navigation">
+          <NavLink to="/dashboard"><HiOutlineHome /><span>Home</span></NavLink>
+          <NavLink to="/detect"><HiOutlineCamera /><span>Detect</span></NavLink>
+          <NavLink to="/history"><HiOutlineClock /><span>History</span></NavLink>
+        </nav>
       </div>
     </div>
   );
