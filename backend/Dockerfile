@@ -17,7 +17,7 @@ RUN pip install --no-cache-dir --prefix=/install/deps \
     torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
 # Copy requirements and install remaining backend dependencies
-COPY requirements.txt .
+COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir --prefix=/install/deps -r requirements.txt
 
 # ------------------------------------------------------------------------------
