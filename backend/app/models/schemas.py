@@ -194,7 +194,7 @@ class DetectionSummary(BaseModel):
 
 class WasteDetectionResponse(BaseModel):
     success: bool
-    model_status: str = Field(..., description="Status: 'loaded', 'not_configured', 'inference_failed'")
+    model_status: str = Field(..., description="Status: loaded, unsupported_model, not_configured, or inference_failed")
     message: Optional[str] = None
     model_info: Optional[Dict[str, Any]] = None
     image_dimensions: Optional[Dict[str, int]] = None

@@ -28,9 +28,34 @@ logger = logging.getLogger("ecosort.detector")
 DEFAULT_CONFIDENCE_THRESHOLD = float(os.getenv("DETECTION_CONFIDENCE_THRESHOLD", "0.25"))
 DEFAULT_IOU_THRESHOLD = float(os.getenv("DETECTION_IOU_THRESHOLD", "0.45"))
 
+SUPPORTED_WASTE_DETECTOR_CLASSES = frozenset({
+    "battery", "biological", "brown_glass", "cardboard", "cardboard_box",
+    "cup", "food_waste", "fruit_peels", "glass", "glass_bottle",
+    "green_glass", "metal", "metal_can", "organic_waste", "paper",
+    "plastic", "plastic_bottle", "plastic_packaging", "trash",
+    "vegetable_scraps", "white_glass", "clothes", "shoes"
+})
+
+
+def has_waste_specific_class_names(class_names: Any) -> bool:
+    """Reject generic object taxonomies instead of interpreting them as waste."""
+    if isinstance(class_names, dict):
+        class_names = class_names.values()
+
+    normalized = {
+        str(name).strip().lower().replace("-", "_").replace(" ", "_")
+        for name in class_names
+        if str(name).strip().lower() not in {"__background__", "n/a", ""}
+    }
+    return bool(normalized) and normalized.issubset(SUPPORTED_WASTE_DETECTOR_CLASSES)
+
 
 class BaseDetectorBackend:
     """Abstract interface for object detection backends."""
+
+    @property
+    def supports_waste_detection(self) -> bool:
+        return False
 
     def is_available(self) -> bool:
         raise NotImplementedError
@@ -68,6 +93,7 @@ class UltralyticsYOLOBackend(BaseDetectorBackend):
         self.weights_path = weights_path
         self.device = device
         self.model = None
+        self.classes: List[str] = []
         self._load()
 
     def _load(self):
@@ -75,6 +101,8 @@ class UltralyticsYOLOBackend(BaseDetectorBackend):
             from ultralytics import YOLO
             if os.path.exists(self.weights_path):
                 self.model = YOLO(self.weights_path)
+                names = getattr(self.model, "names", {})
+                self.classes = list(names.values()) if isinstance(names, dict) else list(names)
                 logger.info(f"Ultralytics YOLO model loaded from {self.weights_path} onto {self.device}.")
             else:
                 logger.warning(f"Ultralytics YOLO weights path does not exist: {self.weights_path}")
@@ -89,12 +117,18 @@ class UltralyticsYOLOBackend(BaseDetectorBackend):
     def is_available(self) -> bool:
         return self.model is not None
 
+    @property
+    def supports_waste_detection(self) -> bool:
+        return has_waste_specific_class_names(self.classes)
+
     def get_model_info(self) -> Dict[str, Any]:
         return {
             "backend": "ultralytics_yolo",
             "weights_path": os.path.basename(self.weights_path) if self.weights_path else None,
             "device": self.device,
-            "classes": getattr(self.model, "names", {}) if self.model else {}
+            "classes": getattr(self.model, "names", {}) if self.model else {},
+            "training_scope": "waste_taxonomy_unvalidated" if self.supports_waste_detection else "generic_or_unverified",
+            "waste_class_taxonomy_supported": self.supports_waste_detection
         }
 
     def detect(
@@ -103,7 +137,7 @@ class UltralyticsYOLOBackend(BaseDetectorBackend):
         conf_threshold: float = 0.25,
         iou_threshold: float = 0.45
     ) -> List[Dict[str, Any]]:
-        if not self.is_available():
+        if not self.is_available() or not self.supports_waste_detection:
             return []
 
         results = self.model.predict(
@@ -158,17 +192,6 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
         self.model = None
         self.classes: List[str] = []
         self._load()
-
-    WASTE_RELEVANT_COCO_LABELS = {
-        "bottle", "wine glass", "cup", "bowl", "banana", "apple", "orange",
-        "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "sandwich",
-        "potted plant", "book", "fork", "knife", "spoon", "plate", "vase",
-        "backpack", "handbag", "suitcase", "chair", "couch", "bed",
-        "dining table", "bench", "toilet", "sink", "cell phone", "laptop",
-        "mouse", "keyboard", "remote", "microwave", "toaster", "tv", "oven",
-        "refrigerator", "clock", "hair drier", "toothbrush", "scissors",
-        "bicycle", "car", "motorcycle", "bus", "train", "truck", "boat",
-    }
 
     def _load(self):
         try:
@@ -236,6 +259,10 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
     def is_available(self) -> bool:
         return self.model is not None
 
+    @property
+    def supports_waste_detection(self) -> bool:
+        return has_waste_specific_class_names(self.classes)
+
     def get_model_info(self) -> Dict[str, Any]:
         return {
             "backend": "torchvision_detector",
@@ -243,8 +270,8 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
             "device": self.device,
             "architecture": "ssdlite320_mobilenet_v3_large",
             "num_classes": len(self.classes) if self.classes else 91,
-            "training_scope": "generic_coco_not_waste_tuned",
-            "waste_label_filter": "enabled"
+            "training_scope": "waste_taxonomy_unvalidated" if self.supports_waste_detection else "generic_coco_not_waste_tuned",
+            "waste_class_taxonomy_supported": self.supports_waste_detection
         }
 
     def detect(
@@ -253,7 +280,7 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
         conf_threshold: float = 0.25,
         iou_threshold: float = 0.45
     ) -> List[Dict[str, Any]]:
-        if not self.is_available():
+        if not self.is_available() or not self.supports_waste_detection:
             return []
 
         import torchvision.transforms.functional as F
@@ -267,11 +294,7 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
         scores = predictions["scores"].cpu()
         labels = predictions["labels"].cpu()
 
-        # This checkpoint is generic COCO, not a waste-tuned detector. Require a
-        # conservative score for waste routing and filter to known container,
-        # food, packaging, furniture, and electronics COCO labels.
-        safe_confidence_threshold = max(float(conf_threshold), 0.55)
-        mask = scores >= safe_confidence_threshold
+        mask = scores >= float(conf_threshold)
         boxes = boxes[mask]
         scores = scores[mask]
         labels = labels[mask]
@@ -291,9 +314,6 @@ class TorchVisionDetectorBackend(BaseDetectorBackend):
             lid = int(label_id.item())
             class_name = self.classes[lid] if (self.classes and lid < len(self.classes)) else f"class_{lid}"
             if class_name in ("__background__", "N/A"):
-                continue
-            normalized_label = str(class_name).strip().lower()
-            if normalized_label not in self.WASTE_RELEVANT_COCO_LABELS:
                 continue
 
             xyxy = box.tolist()
@@ -440,6 +460,21 @@ class WasteDetectorService:
                     "Single-image classification remains active via /api/predict."
                 ),
                 model_info={"status": self.model_status, "device": self.device},
+                image_dimensions={"width": orig_width, "height": orig_height},
+                detections=[],
+                summary=DetectionSummary()
+            )
+
+        if not self.backend.supports_waste_detection:
+            return WasteDetectionResponse(
+                success=True,
+                model_status="unsupported_model",
+                message=(
+                    "The loaded detector uses a generic object taxonomy, not waste-specific classes. "
+                    "No waste detections are reported. Configure a waste-specific detector and validate it "
+                    "against labeled images before using its results."
+                ),
+                model_info=self.backend.get_model_info(),
                 image_dimensions={"width": orig_width, "height": orig_height},
                 detections=[],
                 summary=DetectionSummary()

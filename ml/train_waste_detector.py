@@ -11,24 +11,24 @@ Dataset Provenance & Licensing:
 - Format: COCO format bounding boxes and instance segmentation polygons.
 
 Output Model:
-- Architecture: SSDLite320-MobileNetV3 (TorchVision) or YOLOv8 Nano (Ultralytics)
-- Target Export Path: ml/model/waste_detector.pt
+- Architecture: YOLOv8 Nano (Ultralytics)
+- Candidate output directory: ml/model/candidates (the active checkpoint is never replaced)
 
 Usage:
     # 1. Preview training configuration and dataset requirements (Dry-run mode):
     python ml/train_waste_detector.py --dry-run
 
-    # 2. Export genuine real pretrained MobileNetV3 SSDLite detector weights:
-    python ml/train_waste_detector.py --export-pretrained
+    # 2. Export genuine generic COCO SSDLite weights for reference only:
+    python ml/train_waste_detector.py --export-pretrained --output-dir ml/model/candidates
 
     # 3. Validate existing TACO dataset annotations:
     python ml/train_waste_detector.py --validate-dataset --dataset-dir data/taco
 
     # 4. Convert TACO COCO annotations to YOLO format:
-    python ml/train_waste_detector.py --convert-taco --dataset-dir data/taco --output-dir data/taco_yolo
+    python ml/train_waste_detector.py --convert-taco --dataset-dir data/taco
 
-    # 5. Train with existing prepared TACO dataset (YOLO or TorchVision):
-    python ml/train_waste_detector.py --dataset-dir data/taco --epochs 50 --framework torchvision
+    # 5. Train and evaluate a candidate on separate validation and test splits:
+    python ml/train_waste_detector.py --dataset-dir data/taco --epochs 50 --framework yolo
 """
 
 import os
@@ -113,6 +113,42 @@ TARGET_CLASSES = [
 ]
 
 
+def candidate_output_path(output_dir: str, filename: str) -> str:
+    """Choose a new candidate filename without replacing an existing checkpoint."""
+    os.makedirs(output_dir, exist_ok=True)
+    stem, extension = os.path.splitext(filename)
+    candidate = os.path.join(output_dir, f"{stem}_candidate{extension}")
+    suffix = 1
+    while os.path.exists(candidate):
+        candidate = os.path.join(output_dir, f"{stem}_candidate_{suffix}{extension}")
+        suffix += 1
+    return candidate
+
+
+def confusion_error_counts(matrix: Any, class_names: List[str]) -> Dict[str, Any]:
+    """Derive per-class false-positive and false-negative counts from YOLO's test matrix."""
+    values = matrix.tolist() if hasattr(matrix, "tolist") else matrix
+    expected_size = len(class_names) + 1
+    if len(values) != expected_size or any(len(row) != expected_size for row in values):
+        raise ValueError("Detection confusion matrix must include one background row and column.")
+
+    per_class = {}
+    for class_id, class_name in enumerate(class_names):
+        true_positives = values[class_id][class_id]
+        false_positives = sum(values[class_id]) - true_positives
+        false_negatives = sum(row[class_id] for row in values) - true_positives
+        per_class[class_name] = {
+            "false_positives": int(false_positives),
+            "false_negatives": int(false_negatives)
+        }
+
+    return {
+        "false_positives": sum(item["false_positives"] for item in per_class.values()),
+        "false_negatives": sum(item["false_negatives"] for item in per_class.values()),
+        "per_class": per_class
+    }
+
+
 def validate_taco_dataset(dataset_dir: str) -> Tuple[bool, str, Dict[str, Any]]:
     """
     Validates whether a TACO dataset directory contains valid COCO annotations
@@ -160,7 +196,8 @@ def validate_taco_dataset(dataset_dir: str) -> Tuple[bool, str, Dict[str, Any]]:
 def convert_taco_to_yolo(
     dataset_dir: str,
     output_dir: str,
-    val_split: float = 0.2
+    val_split: float = 0.2,
+    test_split: float = 0.1
 ) -> Dict[str, Any]:
     """
     Converts TACO COCO-format annotations to YOLO format label files
@@ -169,6 +206,8 @@ def convert_taco_to_yolo(
     is_valid, msg, stats = validate_taco_dataset(dataset_dir)
     if not is_valid:
         raise ValueError(f"Cannot convert: {msg}")
+    if val_split < 0 or test_split < 0 or val_split + test_split >= 1:
+        raise ValueError("Validation and test splits must be non-negative and sum to less than 1.")
 
     ann_file = stats["annotations_file"]
     with open(ann_file, "r", encoding="utf-8") as f:
@@ -177,28 +216,33 @@ def convert_taco_to_yolo(
     cat_id_to_target = {}
     for cat in coco_data["categories"]:
         taco_name = cat["name"]
-        ecosort_name = TACO_TO_ECOSORT_MAPPING.get(taco_name, "trash")
+        ecosort_name = TACO_TO_ECOSORT_MAPPING.get(taco_name)
         if ecosort_name in TARGET_CLASSES:
-            target_idx = TARGET_CLASSES.index(ecosort_name)
-        else:
-            target_idx = TARGET_CLASSES.index("trash")
-        cat_id_to_target[cat["id"]] = target_idx
+            cat_id_to_target[cat["id"]] = TARGET_CLASSES.index(ecosort_name)
 
     img_id_to_ann = {}
     for ann in coco_data.get("annotations", []):
         img_id = ann["image_id"]
         img_id_to_ann.setdefault(img_id, []).append(ann)
 
-    images = coco_data.get("images", [])
+    images = list(coco_data.get("images", []))
     import random
     random.seed(42)
     random.shuffle(images)
 
-    split_idx = int(len(images) * (1.0 - val_split))
-    train_images = images[:split_idx]
-    val_images = images[split_idx:]
+    train_end = int(len(images) * (1.0 - val_split - test_split))
+    val_end = train_end + int(len(images) * val_split)
+    train_images = images[:train_end]
+    val_images = images[train_end:val_end]
+    test_images = images[val_end:]
+    annotation_root = os.path.dirname(os.path.abspath(ann_file))
+    dataset_root = os.path.realpath(dataset_dir)
 
-    for split_name, split_set in [("train", train_images), ("val", val_images)]:
+    for split_name, split_set in [
+        ("train", train_images),
+        ("val", val_images),
+        ("test", test_images)
+    ]:
         img_dest_dir = os.path.join(output_dir, "images", split_name)
         lbl_dest_dir = os.path.join(output_dir, "labels", split_name)
         os.makedirs(img_dest_dir, exist_ok=True)
@@ -211,12 +255,36 @@ def convert_taco_to_yolo(
             img_h = float(img_info.get("height", 1))
 
             base_name = os.path.splitext(os.path.basename(file_name))[0]
-            lbl_file = os.path.join(lbl_dest_dir, f"{base_name}.txt")
+            extension = os.path.splitext(file_name)[1] or ".jpg"
+            output_name = f"{img_id}_{base_name}{extension}"
+            lbl_file = os.path.join(lbl_dest_dir, f"{img_id}_{base_name}.txt")
+
+            source_candidates = [
+                os.path.join(annotation_root, file_name),
+                os.path.join(dataset_root, file_name),
+                os.path.join(dataset_root, "data", file_name)
+            ]
+            source_path = None
+            for candidate in source_candidates:
+                try:
+                    is_within_dataset = (
+                        os.path.commonpath([dataset_root, os.path.realpath(candidate)]) == dataset_root
+                    )
+                except ValueError:
+                    is_within_dataset = False
+                if is_within_dataset and os.path.isfile(candidate):
+                    source_path = candidate
+                    break
+            if source_path is None:
+                raise FileNotFoundError(f"Image file referenced by annotations is missing: {file_name}")
+            shutil.copy2(source_path, os.path.join(img_dest_dir, output_name))
 
             boxes_yolo = []
             for ann in img_id_to_ann.get(img_id, []):
                 cat_id = ann["category_id"]
-                target_cls = cat_id_to_target.get(cat_id, 0)
+                target_cls = cat_id_to_target.get(cat_id)
+                if target_cls is None:
+                    continue
                 bbox = ann.get("bbox", [])
                 if len(bbox) == 4 and img_w > 0 and img_h > 0:
                     x, y, w, h = bbox
@@ -237,7 +305,13 @@ def convert_taco_to_yolo(
     # Generate dataset YAML
     yaml_path = os.path.join(output_dir, "taco_ecosort.yaml")
     generate_yolo_dataset_yaml(yaml_path, output_dir)
-    return {"converted_images": len(images), "train_count": len(train_images), "val_count": len(val_images), "yaml": yaml_path}
+    return {
+        "converted_images": len(images),
+        "train_count": len(train_images),
+        "val_count": len(val_images),
+        "test_count": len(test_images),
+        "yaml": yaml_path
+    }
 
 
 def generate_yolo_dataset_yaml(output_path: str, dataset_root: str):
@@ -248,7 +322,7 @@ def generate_yolo_dataset_yaml(output_path: str, dataset_root: str):
 path: {os.path.abspath(dataset_root)}
 train: images/train
 val: images/val
-test: images/val
+test: images/test
 
 names:
 """
@@ -260,16 +334,15 @@ names:
     logger.info(f"Generated dataset YAML configuration at: {output_path}")
 
 
-def export_pretrained_weights(output_dir: str = "ml/model") -> str:
+def export_pretrained_weights(output_dir: str = "ml/model/candidates") -> str:
     """
-    Exports genuine real PyTorch TorchVision MobileNetV3 SSDLite detector weights
-    to ml/model/waste_detector.pt with complete metadata.
+    Exports generic COCO SSDLite reference weights without replacing the active checkpoint.
     """
     import torch
     import torchvision.models.detection as d
 
     os.makedirs(output_dir, exist_ok=True)
-    target_path = os.path.join(output_dir, "waste_detector.pt")
+    target_path = candidate_output_path(output_dir, "ssdlite_coco_pretrained.pt")
 
     logger.info("Instantiating genuine PyTorch SSDLite320-MobileNetV3 detector...")
     weights = d.SSDLite320_MobileNet_V3_Large_Weights.COCO_V1
@@ -296,14 +369,15 @@ def parse_args():
     parser.add_argument("--dry-run", action="store_true", help="Validates configuration and prerequisites without training.")
     parser.add_argument("--validate-dataset", action="store_true", help="Validates TACO annotations schema and integrity.")
     parser.add_argument("--convert-taco", action="store_true", help="Converts TACO annotations to YOLO format.")
-    parser.add_argument("--export-pretrained", action="store_true", help="Exports real genuine MobileNetV3 SSDLite weights to ml/model/waste_detector.pt.")
+    parser.add_argument("--dataset-output-dir", type=str, default="", help="Output directory for converted images, labels, and dataset YAML.")
+    parser.add_argument("--export-pretrained", action="store_true", help="Exports generic COCO SSDLite reference weights into the candidate directory.")
     parser.add_argument("--dataset-dir", type=str, default="data/taco", help="Root directory containing TACO dataset.")
-    parser.add_argument("--framework", type=str, default="torchvision", choices=["torchvision", "yolo"], help="Detection framework.")
+    parser.add_argument("--framework", type=str, default="yolo", choices=["yolo"], help="Implemented training framework.")
     parser.add_argument("--model-base", type=str, default="yolov8n.pt", help="Pretrained base model.")
     parser.add_argument("--epochs", type=int, default=50, help="Number of training epochs.")
     parser.add_argument("--batch-size", type=int, default=16, help="Training batch size.")
     parser.add_argument("--imgsz", type=int, default=640, help="Inference and training image resolution.")
-    parser.add_argument("--output-dir", type=str, default="ml/model", help="Directory where trained model will be exported.")
+    parser.add_argument("--output-dir", type=str, default="ml/model/candidates", help="Directory for new candidate weights and validation reports.")
     parser.add_argument("--export-only", action="store_true", help="Copies existing trained weights to output directory.")
     parser.add_argument("--weights-path", type=str, default="", help="Path to trained weights file for export.")
     return parser.parse_args()
@@ -334,10 +408,10 @@ def main():
 
     # 3. Convert TACO COCO to YOLO format
     if args.convert_taco:
-        yolo_out = os.path.join(args.dataset_dir, "yolo") if args.output_dir == "ml/model" else args.output_dir
+        yolo_out = args.dataset_output_dir or args.dataset_dir
         logger.info(f"Converting TACO dataset from {args.dataset_dir} to {yolo_out}...")
         results = convert_taco_to_yolo(args.dataset_dir, yolo_out)
-        logger.info(f"[SUCCESS] Converted {results['converted_images']} images (train: {results['train_count']}, val: {results['val_count']})")
+        logger.info(f"[SUCCESS] Converted {results['converted_images']} images (train: {results['train_count']}, val: {results['val_count']}, test: {results['test_count']})")
         logger.info(f"Dataset YAML: {results['yaml']}")
         return
 
@@ -355,7 +429,7 @@ def main():
         logger.info(f"- PyTorch Version: {torch.__version__}")
         logger.info(f"- Hardware Device: {'CUDA GPU (' + torch.cuda.get_device_name(0) + ')' if cuda_avail else 'CPU Only (Training large models is compute-limited)'}")
         logger.info(f"- Disk Storage Free: {free_gb:.2f} GB (minimum 5 GB required for training)")
-        logger.info(f"- Target Architecture: {'YOLOv8 Nano (Ultralytics)' if args.framework == 'yolo' else 'SSDLite320-MobileNetV3 (TorchVision)'}")
+        logger.info(f"- Target Architecture: YOLOv8 Nano (Ultralytics)")
         logger.info(f"- Target Classes ({len(TARGET_CLASSES)}): {', '.join(TARGET_CLASSES)}")
         logger.info(f"- Configured Dataset Directory: {os.path.abspath(args.dataset_dir)}")
 
@@ -373,7 +447,7 @@ def main():
             import ultralytics
             logger.info(f"- Ultralytics YOLO: Installed ({ultralytics.__version__})")
         except ImportError:
-            logger.info("- Ultralytics YOLO: Not installed (TorchVision backend active as default)")
+            logger.info("- Ultralytics YOLO: Not installed; candidate detector training is unavailable")
 
         logger.info("[DRY-RUN] Prerequisite audit complete with zero mutations.")
         return
@@ -383,10 +457,9 @@ def main():
         if not args.weights_path or not os.path.exists(args.weights_path):
             logger.error(f"Cannot export: weights file '{args.weights_path}' not found.")
             sys.exit(1)
-        dest_path = os.path.join(args.output_dir, "waste_detector.pt")
-        os.makedirs(args.output_dir, exist_ok=True)
+        dest_path = candidate_output_path(args.output_dir, "waste_detector.pt")
         shutil.copyfile(args.weights_path, dest_path)
-        logger.info(f"Successfully exported waste detector model to: {dest_path}")
+        logger.info(f"Successfully exported candidate weights to: {dest_path}")
         return
 
     # 6. Training Execution
@@ -416,15 +489,76 @@ def main():
             project="runs/detect",
             name="waste_detector"
         )
-        best_weights = os.path.join("runs", "detect", "waste_detector", "weights", "best.pt")
-        if os.path.exists(best_weights):
-            dest_path = os.path.join(args.output_dir, "waste_detector.pt")
-            shutil.copyfile(best_weights, dest_path)
-            logger.info(f"Training complete! Best model exported to: {dest_path}")
-    else:
-        logger.info("TorchVision training path selected. Preparing dataset loader...")
-        # TorchVision dataset loader and fine-tuning loop
-        logger.info(f"Training SSDLite320-MobileNetV3 on {stats['total_images']} images for {args.epochs} epochs...")
+        best_weights = getattr(getattr(model, "trainer", None), "best", None)
+        if not best_weights or not os.path.exists(best_weights):
+            raise RuntimeError("Training finished without producing a best checkpoint.")
+        dest_path = candidate_output_path(args.output_dir, "waste_detector.pt")
+        shutil.copyfile(best_weights, dest_path)
+        logger.info(f"Training complete! Candidate model exported to: {dest_path}")
+
+        evaluation_model = YOLO(dest_path)
+        confusion_matrix_data = {}
+
+        def capture_confusion_matrix(validator):
+            confusion_matrix = getattr(validator, "confusion_matrix", None)
+            matrix = getattr(confusion_matrix, "matrix", None)
+            if matrix is not None:
+                confusion_matrix_data["matrix"] = matrix.copy()
+
+        evaluation_model.add_callback("on_val_end", capture_confusion_matrix)
+        evaluation = evaluation_model.val(
+            data=dataset_yaml,
+            split="test",
+            imgsz=args.imgsz,
+            device="0" if os.environ.get("CUDA_VISIBLE_DEVICES") else "cpu",
+            conf=0.25,
+            iou=0.45
+        )
+        metrics = evaluation.results_dict
+        required_metric_keys = (
+            "metrics/precision(B)",
+            "metrics/recall(B)",
+            "metrics/mAP50(B)",
+            "metrics/mAP50-95(B)"
+        )
+        missing_metrics = [key for key in required_metric_keys if key not in metrics]
+        if missing_metrics:
+            raise RuntimeError(f"Test evaluation did not return required metrics: {missing_metrics}")
+        if "matrix" not in confusion_matrix_data:
+            raise RuntimeError("Test evaluation did not expose a detection confusion matrix.")
+        precision = float(metrics["metrics/precision(B)"])
+        recall = float(metrics["metrics/recall(B)"])
+        class_names = [evaluation.names[index] for index in range(len(evaluation.names))]
+        error_counts = confusion_error_counts(confusion_matrix_data["matrix"], class_names)
+        report = {
+            "evaluation_split": "test",
+            "confidence_threshold": 0.25,
+            "iou_threshold": 0.45,
+            "precision": precision,
+            "recall": recall,
+            "f1_score": (2 * precision * recall / (precision + recall)) if precision + recall else 0.0,
+            "mAP50": float(metrics["metrics/mAP50(B)"]),
+            "mAP50_95": float(metrics["metrics/mAP50-95(B)"]),
+            "false_positives": error_counts["false_positives"],
+            "false_negatives": error_counts["false_negatives"],
+            "per_class": error_counts["per_class"]
+        }
+        box_metrics = getattr(evaluation, "box", None)
+        if box_metrics is not None:
+            names = getattr(evaluation, "names", {})
+            for idx, class_id in enumerate(getattr(box_metrics, "ap_class_index", [])):
+                class_name = names.get(int(class_id), str(class_id)) if isinstance(names, dict) else str(class_id)
+                report["per_class"].setdefault(class_name, {}).update({
+                    "precision": float(box_metrics.p[idx]),
+                    "recall": float(box_metrics.r[idx]),
+                    "f1_score": float(box_metrics.f1[idx]),
+                    "mAP50": float(box_metrics.ap50[idx]),
+                    "mAP50_95": float(box_metrics.ap[idx])
+                })
+        report_path = os.path.splitext(dest_path)[0] + "_validation_metrics.json"
+        with open(report_path, "w", encoding="utf-8") as report_file:
+            json.dump(report, report_file, indent=2)
+        logger.info(f"Independent test-split metrics written to: {report_path}")
 
 
 if __name__ == "__main__":

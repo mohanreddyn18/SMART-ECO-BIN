@@ -123,7 +123,7 @@ class WasteClassifierService:
             "requiresManualReview": routing["requiresManualReview"],
             "simulationStatus": "READY",
             "timestamp": get_current_iso_time(),
-            "model": "MobileNetV2 (PyTorch) 95.75% Test Acc",
+            "model": "MobileNetV2 (PyTorch, 12-class classifier)",
             "isDemo": False
         }
 

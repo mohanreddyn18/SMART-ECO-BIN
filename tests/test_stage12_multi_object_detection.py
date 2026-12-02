@@ -31,7 +31,12 @@ os.environ["STORAGE_PROVIDER"] = "local"
 os.environ.pop("JWT_DEV_SECRET", None)
 
 from main import app
-from app.services.detector_service import detector_service, BaseDetectorBackend, TorchVisionDetectorBackend
+from app.services.detector_service import (
+    detector_service,
+    BaseDetectorBackend,
+    TorchVisionDetectorBackend,
+    has_waste_specific_class_names
+)
 from app.services.waste_routing_service import waste_routing_service, WasteRoutingService
 from app.services.annotation_service import annotation_service
 from app.routes.predict import clear_rate_limits
@@ -46,6 +51,10 @@ class DeterministicFakeDetectorBackend(BaseDetectorBackend):
 
     def __init__(self, detections: List[Dict[str, Any]] = None):
         self._detections = detections or []
+
+    @property
+    def supports_waste_detection(self) -> bool:
+        return True
 
     def set_detections(self, detections: List[Dict[str, Any]]):
         self._detections = detections
@@ -67,6 +76,10 @@ class DeterministicFakeDetectorBackend(BaseDetectorBackend):
 
 class FailingDetectorBackend(BaseDetectorBackend):
     """Simulates internal inference failure."""
+    @property
+    def supports_waste_detection(self) -> bool:
+        return True
+
     def is_available(self) -> bool:
         return True
     def detect(self, image: Image.Image, conf_threshold: float = 0.40, iou_threshold: float = 0.45) -> List[Dict[str, Any]]:
@@ -236,13 +249,38 @@ class TestMultiObjectWasteDetection(unittest.TestCase):
     # --------------------------------------------------------------------------
     # 5. Generic COCO detector cannot become a waste detector via unsafe labels
     # --------------------------------------------------------------------------
-    def test_05_generic_coco_filter_rejects_non_waste_labels(self):
-        allowed = TorchVisionDetectorBackend.WASTE_RELEVANT_COCO_LABELS
-        self.assertIn("bottle", allowed)
-        self.assertIn("banana", allowed)
-        self.assertNotIn("person", allowed)
-        self.assertNotIn("dog", allowed)
-        self.assertNotIn("cat", allowed)
+    def test_05_generic_coco_taxonomy_is_not_accepted_as_waste_model(self):
+        self.assertFalse(has_waste_specific_class_names([
+            "__background__", "person", "bottle", "vase", "potted plant", "chair"
+        ]))
+        self.assertTrue(has_waste_specific_class_names([
+            "__background__", "plastic bottle", "paper", "cardboard"
+        ]))
+
+    def test_05_unsupported_generic_model_returns_no_waste_predictions(self):
+        class UnsupportedGenericBackend(DeterministicFakeDetectorBackend):
+            @property
+            def supports_waste_detection(self):
+                return False
+
+            def get_model_info(self):
+                return {"training_scope": "generic_coco_not_waste_tuned"}
+
+        detector_service.set_backend(UnsupportedGenericBackend([{
+            "label": "vase",
+            "confidence": 0.99,
+            "bbox": {"x1": 10, "y1": 10, "x2": 50, "y2": 50}
+        }]))
+        response = self.client.post(
+            "/api/detect-waste",
+            files={"file": ("sample.jpg", create_test_image_bytes(), "image/jpeg")}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.json()
+        self.assertEqual(data["model_status"], "unsupported_model")
+        self.assertEqual(data["detections"], [])
+        self.assertIn("generic object taxonomy", data["message"])
 
     # --------------------------------------------------------------------------
     # 6. Confidence-Threshold Filtering
@@ -299,6 +337,10 @@ class TestMultiObjectWasteDetection(unittest.TestCase):
         for label in ["plastic_packaging", "trash", "contaminated_packaging"]:
             dec = waste_routing_service.route_detected_item(label, 0.90)
             self.assertEqual(dec.category, "manual_review", f"{label} must route to manual_review")
+
+        for label in ["person", "vase", "potted plant", "furniture", "chair"]:
+            dec = waste_routing_service.route_detected_item(label, 0.90)
+            self.assertEqual(dec.category, "manual_review", f"{label} must not be routed as waste")
 
     # --------------------------------------------------------------------------
     # 8. Invalid, Corrupt, and Oversized Images

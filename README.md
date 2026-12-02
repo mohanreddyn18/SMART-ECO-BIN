@@ -13,7 +13,7 @@
 
 
 EcoSort AI is an enterprise-grade, public-service waste segregation and municipal sanitation intelligence platform. It features **genuine dual-mode computer vision**:
-1. **Single-Item Classifier:** PyTorch `MobileNetV2` fine-tuned across 12 distinct municipal waste categories with 95.75% validation accuracy.
+1. **Single-Item Classifier:** PyTorch `MobileNetV2` fine-tuned across 12 classes; its metadata reports 95.75% internal test accuracy. This is not object-detection accuracy.
 2. **Mixed-Waste Multi-Object Detector:** PyTorch/TorchVision `SSDLite320-MobileNetV3` object detector that localizes multiple items in one photograph, generates visual bounding boxes and confidence scores, and routes each item to an authoritative disposal stream (**Wet/Organic**, **Dry/Recyclable**, **Hazardous**, or **Manual Review**) with tailored preparation instructions and safety warnings.
 3. **Longitudinal Telemetry & Cloud Analytics:** Persistent storage in Google Cloud Firestore (or thread-safe local JSON ledger in dev) with 7-period time filtering (Hourly, Daily, Weekly, Monthly, Yearly, Custom, All Time) and baseline comparison metrics.
 
@@ -74,7 +74,7 @@ RJ147-Smart-Waste/
 │   └── Dockerfile                # Single-worker, non-root PyTorch CPU container
 ├── ml/
 │   ├── model/waste_model.pth     # 9.8 MB MobileNetV2 12-class classifier
-│   ├── model/waste_detector.pt   # 13.5 MB SSDLite320-MobileNetV3 multi-object detector
+│   ├── model/waste_detector.pt   # Generic COCO SSD checkpoint; not enabled for waste predictions
 │   ├── metadata/                 # Class mappings & performance benchmarks
 │   └── train_waste_detector.py   # Dataset validation, TACO converter, and export pipeline
 ├── tests/                        # 136 automated regression & integration tests
@@ -93,17 +93,16 @@ RJ147-Smart-Waste/
 - **Input:** 224 × 224 RGB image
 - **Classes (12):** `battery`, `biological`, `brown-glass`, `cardboard`, `clothes`, `green-glass`, `metal`, `paper`, `plastic`, `shoes`, `trash`, `white-glass`
 - **Output:** Categorical label, confidence score, and software segregation simulation.
-- **Accuracy:** 95.75% validation accuracy on test benchmark.
+- **Reported benchmark:** model metadata reports 95.75% on its internal test set; this result has not been independently revalidated here.
 
-### 2. Multi-Object Mixed-Waste Detector (`SSDLite320-MobileNetV3`)
+### 2. Multi-Object Mixed-Waste Detector (experimental)
 - **Weights:** `ml/model/waste_detector.pt` (~13.5 MB)
 - **Engine:** PyTorch / TorchVision CPU runtime with Non-Maximum Suppression (NMS)
-- **Scope & Limitations:** Pre-trained on 91 COCO categories. Accurately localizes learned categories:
-  - **Wet / Organic:** Apples, bananas, oranges, broccoli, carrots, bakery discards, food scraps.
-  - **Dry / Recyclable:** Beverage bottles, cups, cans, glassware, cutlery, clean containers.
-  - **Hazardous:** Batteries, laptops, phones, remotes, electronic accessories.
-  - **Manual Review:** Ambiguous composite packaging, unlisted items, or low-confidence detections.
-- **Verified Inference:** Tested on real multi-item photograph (`organic.jpg`), detecting 6 distinct items (apples, bananas, broccoli) with genuine pixel bounding boxes and correct routing to the Wet Waste chute.
+- **Actual classes:** A generic 91-class COCO taxonomy, not waste-specific categories.
+- **Current behavior:** The backend identifies this as an unsupported model for waste detection and returns no waste predictions. Generic labels such as `vase`, `potted plant`, furniture, people, and food objects are not converted into waste classes.
+- **Validation:** No labeled object-detection dataset is present in this checkout. Precision, recall, F1, mAP, and false-positive/false-negative counts for waste detection have not been established. The classifier's reported accuracy is not detector accuracy.
+- **Training path:** `ml/train_waste_detector.py` converts TACO annotations into separate train/validation/test splits and writes new candidates under `ml/model/candidates/`. It skips unmapped categories and does not overwrite the shipped checkpoint.
+- **Dataset status:** TACO annotations and images are not included in this checkout. Detector retraining and validation metrics remain blocked until a labeled dataset is provided.
 
 ---
 

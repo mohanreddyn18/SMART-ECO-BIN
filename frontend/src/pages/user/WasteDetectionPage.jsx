@@ -25,7 +25,6 @@ export default function WasteDetectionPage() {
   const [error, setError] = useState('');
   const [result, setResult] = useState(null);
   const [detectionResult, setDetectionResult] = useState(null);
-  const [confThreshold, setConfThreshold] = useState(0.25);
 
   // Camera states and refs
   const [isCameraActive, setIsCameraActive] = useState(false);
@@ -175,7 +174,7 @@ export default function WasteDetectionPage() {
     e.preventDefault();
   };
 
-  const handleClassify = async (overrideThreshold = null) => {
+  const handleClassify = async () => {
     if (!file) return;
 
     setLoading(true);
@@ -184,8 +183,7 @@ export default function WasteDetectionPage() {
     try {
       const idempotencyKey = `req-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`;
       if (analysisMode === 'multi') {
-        const thresholdToUse = overrideThreshold !== null ? overrideThreshold : confThreshold;
-        const data = await api.detectWaste(file, true, idempotencyKey, thresholdToUse);
+        const data = await api.detectWaste(file, true, idempotencyKey);
         setDetectionResult(data);
         setResult(null);
       } else {
@@ -223,7 +221,7 @@ export default function WasteDetectionPage() {
           <p className="page-subtitle">
             {analysisMode === 'multi'
               ? 'Multi-Object Mixed Waste Detection with Bounding Boxes & Per-Item Disposal Directives'
-              : 'Intelligent real-time waste detection and digital software-compartment routing (MobileNetV2 12-Class)'}
+              : 'Single-image waste classification and segregation guidance (MobileNetV2 12-Class)'}
           </p>
         </div>
 
@@ -232,7 +230,7 @@ export default function WasteDetectionPage() {
           <div>
             <span>IMAGE-BASED WASTE CLASSIFICATION</span>
             <h2>One photo. A clearer next step.</h2>
-            <p>Use the existing EcoSort model to identify a single item or scan a mixed-waste image.</p>
+            <p>Use the classifier for single items; mixed-image detection requires a waste-trained detector.</p>
           </div>
         </section>
 
@@ -289,7 +287,7 @@ export default function WasteDetectionPage() {
         <div className="alert alert-info" style={{ marginBottom: '1.25rem', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '8px', background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: '0.75rem 1rem', borderRadius: '8px' }}>
           <FiShield style={{ flexShrink: 0, fontSize: '1.1rem', color: '#15803d' }} />
           <span>
-            <strong>AI Multi-Object Segregation:</strong> Deep neural detector localizes and classifies multiple waste items simultaneously, automatically mapping each detected object (plastics, packaging, metals, glass, paper, organics, textiles, and composite items) to its authoritative municipal stream.
+            <strong>Waste-specific model required:</strong> Generic object-detection labels are not treated as waste. Multi-object results are shown only when the configured model uses supported waste classes; those results still require validation against labeled images.
           </span>
         </div>
       )}
@@ -525,51 +523,6 @@ export default function WasteDetectionPage() {
                 </div>
               </div>
 
-              {analysisMode === 'multi' && (
-                <div style={{ marginBottom: '1rem', background: '#f8fafc', padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                    <span style={{ fontSize: '0.8rem', fontWeight: 600, color: '#475569' }}>
-                      Detector Sensitivity:
-                    </span>
-                    <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#059669' }}>
-                      {Math.round(confThreshold * 100)}% Confidence Threshold
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', gap: '6px' }}>
-                    {[
-                      { label: 'High Sensitivity (15%)', val: 0.15 },
-                      { label: 'Balanced (25%)', val: 0.25 },
-                      { label: 'High Precision (40%)', val: 0.40 }
-                    ].map((opt) => (
-                      <button
-                        key={opt.val}
-                        type="button"
-                        disabled={loading}
-                        onClick={() => {
-                          setConfThreshold(opt.val);
-                          if (detectionResult) {
-                            handleClassify(opt.val);
-                          }
-                        }}
-                        style={{
-                          flex: 1,
-                          padding: '5px 8px',
-                          fontSize: '0.75rem',
-                          borderRadius: '5px',
-                          border: confThreshold === opt.val ? '1px solid #059669' : '1px solid #cbd5e1',
-                          background: confThreshold === opt.val ? '#ecfdf5' : '#ffffff',
-                          color: confThreshold === opt.val ? '#047857' : '#475569',
-                          fontWeight: confThreshold === opt.val ? 700 : 500,
-                          cursor: 'pointer'
-                        }}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
               <div style={{ display: 'flex', gap: '10px' }}>
                 <button
                   type="button"
@@ -753,9 +706,15 @@ export default function WasteDetectionPage() {
               </div>
 
               {/* Status Message if unconfigured or empty */}
-              {detectionResult.model_status === 'not_configured' && (
+              {['not_configured', 'unsupported_model'].includes(detectionResult.model_status) && (
                 <div className="alert alert-warning" style={{ marginBottom: '1rem', fontSize: '0.85rem' }}>
-                  <div style={{ fontWeight: 600, marginBottom: '4px' }}>Model Weights Notice:</div>
+                  <div style={{ fontWeight: 600, marginBottom: '4px' }}>Waste Detector Notice:</div>
+                  <p style={{ margin: 0 }}>{detectionResult.message}</p>
+                </div>
+              )}
+              {detectionResult.success === false && (
+                <div className="alert alert-error" style={{ marginBottom: '1rem', fontSize: '0.85rem' }}>
+                  <div style={{ fontWeight: 600, marginBottom: '4px' }}>Detection failed:</div>
                   <p style={{ margin: 0 }}>{detectionResult.message}</p>
                 </div>
               )}
@@ -821,7 +780,7 @@ export default function WasteDetectionPage() {
                   })}
                 </div>
               ) : (
-                detectionResult.model_status !== 'not_configured' && (
+                detectionResult.model_status === 'loaded' && (
                   <div
                     style={{
                       textAlign: 'center',
@@ -833,23 +792,12 @@ export default function WasteDetectionPage() {
                   >
                     <div style={{ fontSize: '2rem', marginBottom: '8px' }}>🔍</div>
                     <h4 style={{ fontWeight: 700, color: '#1e293b', marginBottom: '6px' }}>
-                      No Waste Items Detected Above {Math.round(confThreshold * 100)}% Confidence
+                      No Supported Items Detected
                     </h4>
                     <p style={{ color: '#64748b', fontSize: '0.85rem', maxWidth: '440px', margin: '0 auto 1.25rem', lineHeight: 1.5 }}>
-                      The detector did not locate bounding boxes for individual items above this threshold. This can happen if items overlap heavily, contrast is low, or features are ambiguous.
+                      The active waste-specific detector returned no supported detections. This does not establish that the image contains no waste; overlap, image quality, and model limitations can affect results.
                     </p>
                     <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline"
-                        onClick={() => {
-                          setConfThreshold(0.15);
-                          handleClassify(0.15);
-                        }}
-                        disabled={loading}
-                      >
-                        ⚡ Retry with High Sensitivity (15%)
-                      </button>
                       <button
                         type="button"
                         className="btn btn-sm btn-outline"

@@ -23,6 +23,14 @@ logger = logging.getLogger("ecosort.routing")
 # Default minimum confidence threshold for automated disposal stream assignment
 DEFAULT_DETECTION_CONFIDENCE_THRESHOLD = float(os.getenv("DETECTION_CONFIDENCE_THRESHOLD", "0.25"))
 
+NON_WASTE_OBJECT_LABELS = frozenset({
+    "person", "vase", "potted_plant", "furniture", "chair", "couch", "bed",
+    "dining_table", "bench", "toilet", "sink", "bicycle", "car",
+    "motorcycle", "bus", "train", "truck", "boat", "airplane",
+    "bird", "cat", "dog", "horse", "sheep", "cow", "elephant",
+    "bear", "zebra", "giraffe"
+})
+
 # Municipal Waste Routing Knowledge Base
 DISPOSAL_RULES: Dict[str, Dict[str, Any]] = {
     # --------------------------------------------------------------------------
@@ -154,14 +162,6 @@ DISPOSAL_RULES: Dict[str, Dict[str, Any]] = {
         "compartment_id": "bin_organic",
         "color": "#10b981"
     },
-    "potted_plant": {
-        "category": "wet",
-        "bin_label": "Wet / Biodegradable Waste",
-        "reason": "Plant biomass and soil organic matter; decompose via municipal composting after removing plastic pot.",
-        "compartment_id": "bin_organic",
-        "color": "#10b981"
-    },
-
     # --------------------------------------------------------------------------
     # 2. Dry / Recyclable Waste Stream (Polymers, Metals, Paper, Glass, Composites)
     # --------------------------------------------------------------------------
@@ -1186,6 +1186,20 @@ class WasteRoutingService:
         """
         threshold = min_confidence if min_confidence is not None else self.confidence_threshold
         normalized_label = self._normalize_label(label)
+
+        if normalized_label in NON_WASTE_OBJECT_LABELS:
+            return DisposalDecision(
+                category="manual_review",
+                bin_label="Manual Review / Non-Waste Object",
+                reason=(
+                    f"'{label}' is a generic object class, not a confirmed waste category. "
+                    "It must not be assigned to an automated waste stream."
+                ),
+                compartment_id="bin_manual_review",
+                color="#dc2626",
+                preparation="Confirm that the object is discarded waste before sorting.",
+                warning=None
+            )
 
         # Confidence safeguard: Ambiguous or weak detections are quarantined
         if confidence < threshold:
